@@ -23,6 +23,7 @@ except ImportError:  # Windows
 BASE_URL = "https://www.parlamento.pt"
 USER_AGENT = "parlamento-mcp/0.1"
 REQUEST_TIMEOUT_SECONDS = 180.0
+CONNECT_TIMEOUT_SECONDS = 15.0
 
 INITIATIVES_DATASET_PAGE = f"{BASE_URL}/Cidadania/Paginas/DAIniciativas.aspx"
 DIARIO_DATASET_PAGE = f"{BASE_URL}/Cidadania/Paginas/DAdar.aspx"
@@ -40,7 +41,7 @@ def cache_dir() -> Path:
 def http_client() -> httpx.Client:
     return httpx.Client(
         headers={"User-Agent": USER_AGENT},
-        timeout=REQUEST_TIMEOUT_SECONDS,
+        timeout=httpx.Timeout(REQUEST_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS),
         follow_redirects=True,
     )
 

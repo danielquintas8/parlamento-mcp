@@ -22,6 +22,7 @@ from .parsing import (
 )
 
 DATASET_MAX_AGE_SECONDS = 24 * 3600
+RETRY_AFTER_FAILURE_SECONDS = 3600
 SCHEMA_VERSION = 1
 
 SCHEMA = """
@@ -267,11 +268,16 @@ def ensure_database(legislature: str, force_refresh: bool = False) -> Path:
     with _build_lock, ar_site.cross_process_lock(lock_path):
         json_path = dataset_path(legislature)
         db_path = database_path(legislature)
-        if force_refresh or not ar_site.is_fresh(json_path, DATASET_MAX_AGE_SECONDS):
+        failure_marker = json_path.with_suffix(".last-failure")
+        recently_failed = json_path.exists() and ar_site.is_fresh(failure_marker, RETRY_AFTER_FAILURE_SECONDS)
+        if force_refresh or (not ar_site.is_fresh(json_path, DATASET_MAX_AGE_SECONDS) and not recently_failed):
             try:
                 download_dataset(legislature)
+                failure_marker.unlink(missing_ok=True)
             except Exception:
-                # A scheduled refresh falls back to the copy on disk; a requested one reports the failure.
+                # A scheduled refresh falls back to the copy on disk and waits before trying again;
+                # a requested one reports the failure.
+                failure_marker.touch()
                 if force_refresh or not json_path.exists():
                     raise
         if not _index_is_current(db_path, json_path):

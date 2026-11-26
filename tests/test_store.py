@@ -88,3 +88,18 @@ def test_requested_refresh_reports_a_failed_download(cache, monkeypatch):
     monkeypatch.setattr(store, "download_dataset", failing_download)
     with pytest.raises(ar_site.NotPublished):
         store.ensure_database("XVII", force_refresh=True)
+
+
+def test_failed_scheduled_refresh_waits_before_trying_again(cache, monkeypatch):
+    store.ensure_database("XVII")
+    attempts = []
+
+    def failing_download(legislature):
+        attempts.append(legislature)
+        raise ar_site.NotPublished("site down")
+
+    monkeypatch.setattr(store, "download_dataset", failing_download)
+    monkeypatch.setattr(store, "DATASET_MAX_AGE_SECONDS", 0)
+    store.ensure_database("XVII")
+    store.ensure_database("XVII")
+    assert attempts == ["XVII"]
