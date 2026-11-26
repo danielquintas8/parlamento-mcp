@@ -77,8 +77,9 @@ def _limit(value: int, maximum: int) -> int:
 
 
 def _fts_query(text: str) -> str | None:
+    # Each word also matches longer words it starts ("nacional" finds "nacionalidade").
     words = re.findall(r"\w+", text or "")
-    return " ".join(f'"{word}"' for word in words) or None
+    return " ".join(f'"{word}"*' for word in words) or None
 
 
 def _initiative_brief(row: sqlite3.Row) -> dict[str, Any]:

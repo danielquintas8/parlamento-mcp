@@ -42,3 +42,8 @@ def test_committee_vote_is_not_linked_to_the_plenary_diario(cache):
 def test_plenary_vote_is_linked_to_its_sitting_issue(cache):
     final = server.list_votes(query="nacionalidade", phase="novo decreto", limit=1)["results"][0]  # 2026-04-01, debated that day
     assert server.get_vote(final["vote_id"])["sitting_diario_issues"]
+
+
+def test_title_search_matches_word_beginnings(cache):
+    found = server.search_initiatives(query="nacional")["results"]
+    assert [initiative["initiative_id"] for initiative in found] == [NATIONALITY_LAW]
