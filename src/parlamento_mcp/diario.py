@@ -262,28 +262,59 @@ def sitting_date_of(issue: DiarioIssue) -> str | None:
     return None
 
 
-# Each issue read is a PDF of 1 to 3 MB; the open data lags a few weeks, so a dozen covers the gap.
+# Each issue read is a PDF of 1 to 3 MB. Issues are numbered in sitting order, so a binary search over a
+# session's listing (up to about 120 issues) needs about 7 reads; the cap leaves room for unreadable issues.
 MAX_ISSUES_SCANNED = 12
 
 
-def find_issues_for_sitting(legislature: str, session: int, sitting_date: str, after_number: str | None) -> list[DiarioIssue]:
-    """Issues of a session, listed after `after_number`, whose first page records the given sitting.
+class _ScanBudgetSpent(Exception):
+    pass
 
-    Used when the open data has not yet linked the sitting to its issue. Issues are read in order and the
-    search stops at the first issue that records a later sitting, or after MAX_ISSUES_SCANNED issues.
+
+def find_issues_for_sitting(legislature: str, session: int, sitting_date: str) -> list[DiarioIssue]:
+    """Issues of a session whose first page records the given sitting, found by binary search on the issue number.
+
+    Used when the open data has not linked the sitting to its issue. Reads at most MAX_ISSUES_SCANNED issues.
     """
+    numbers = sorted(listing_for(legislature, session))
+    read: dict[str, tuple[DiarioIssue | None, str | None]] = {}
+
+    def read_issue(number: str) -> tuple[DiarioIssue | None, str | None]:
+        if number not in read:
+            if len(read) >= MAX_ISSUES_SCANNED:
+                raise _ScanBudgetSpent
+            try:
+                issue = load_issue(legislature, session, number)
+                read[number] = (issue, sitting_date_of(issue))
+            except ar_site.NotPublished:
+                read[number] = (None, None)
+        return read[number]
+
+    def date_from(index: int) -> str | None:
+        # An issue without a readable sitting header (a supplement, say) takes the date of the next one.
+        for probe in range(index, min(index + 3, len(numbers))):
+            recorded = read_issue(numbers[probe])[1]
+            if recorded:
+                return recorded
+        return None
+
     found = []
-    numbers = sorted(number for number in listing_for(legislature, session) if after_number is None or number > after_number)
-    for number in numbers[:MAX_ISSUES_SCANNED]:
-        try:
-            issue = load_issue(legislature, session, number)
-        except ar_site.NotPublished:
-            continue
-        recorded = sitting_date_of(issue)
-        if recorded == sitting_date:
+    try:
+        low, high = 0, len(numbers)
+        while low < high:
+            middle = (low + high) // 2
+            recorded = date_from(middle)
+            if recorded is not None and recorded >= sitting_date:
+                high = middle
+            else:
+                low = middle + 1
+        for number in numbers[low:]:
+            issue, recorded = read_issue(number)
+            if recorded != sitting_date:
+                break
             found.append(issue)
-        elif recorded and recorded > sitting_date:
-            break
+    except _ScanBudgetSpent:
+        pass
     return found
 
 

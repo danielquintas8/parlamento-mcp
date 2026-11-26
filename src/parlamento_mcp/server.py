@@ -386,16 +386,13 @@ def _load_issue_or_error(legislature: str, session: int, number: str) -> tuple[d
 
 
 def _issues_for_sitting(legislature: str, sitting_date: str) -> tuple[list[diario.DiarioIssue], list[str]]:
-    """The Diário issue(s) recording a sitting: from the open-data links, or else by reading the first page of
-    the issues published after the last linked sitting (in that session, then the next one)."""
+    """The Diário issue(s) recording a sitting: from the open-data links, or else by a search of the session
+    listing on each issue's first page (the session of the last linked sitting, then the next one)."""
     with store.connect(legislature) as connection:
         linked = _sitting_issues(connection, legislature, sitting_date)
         previous = connection.execute(
-            """SELECT session, MAX(number) AS number FROM sitting_issues
-               WHERE legislature=? AND sitting_date < ? AND session = (
-                   SELECT session FROM sitting_issues WHERE legislature=? AND sitting_date < ?
-                   ORDER BY sitting_date DESC LIMIT 1)""",
-            (legislature, sitting_date, legislature, sitting_date),
+            "SELECT session FROM sitting_issues WHERE legislature=? AND sitting_date < ? ORDER BY sitting_date DESC LIMIT 1",
+            (legislature, sitting_date),
         ).fetchone()
     issues, unavailable = [], []
     for reference in linked:
@@ -410,10 +407,10 @@ def _issues_for_sitting(legislature: str, sitting_date: str) -> tuple[list[diari
         issues.append(issue)
     if issues or (linked and not unavailable):
         return issues, unavailable
-    candidates = [(previous["session"], previous["number"]), (previous["session"] + 1, None)] if previous and previous["session"] else [(1, None)]
-    for session, after_number in candidates:
+    sessions = [previous["session"], previous["session"] + 1] if previous and previous["session"] else [1]
+    for session in sessions:
         try:
-            found = diario.find_issues_for_sitting(legislature, session, sitting_date, after_number)
+            found = diario.find_issues_for_sitting(legislature, session, sitting_date)
         except ar_site.NotPublished as error:
             unavailable.append(str(error))
             continue

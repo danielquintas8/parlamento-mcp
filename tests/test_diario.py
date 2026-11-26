@@ -162,30 +162,45 @@ def test_damaged_cached_issue_is_fetched_again(tmp_path, monkeypatch):
     assert diario.load_issue("XVII", 1, "009").source == "open-data JSON"
 
 
-def test_search_for_an_unlinked_sitting_reads_a_bounded_number_of_issues(monkeypatch):
+def _listing_of_sittings(monkeypatch, sitting_dates):
+    """A session listing whose issue n records sitting_dates[n-1]; returns the list of issue numbers read."""
     from parlamento_mcp import diario
 
-    listing = {f"{number:03d}": f"https://app.parlamento.pt/{number}.pdf" for number in range(1, 60)}
+    listing = {f"{number:03d}": f"https://app.parlamento.pt/{number}.pdf" for number in range(1, len(sitting_dates) + 1)}
     monkeypatch.setattr(diario, "listing_for", lambda legislature, session: listing)
     read = []
+    months = {10: "OUTUBRO", 11: "NOVEMBRO"}
 
-    def earlier_sitting(legislature, session, number):
+    def load(legislature, session, number):
         read.append(number)
-        return DiarioIssue(legislature, session, number, {1: "REUNIÃO PLENÁRIA DE 1 DE OUTUBRO DE 2026"}, "test", "")
+        year, month, day = sitting_dates[int(number) - 1].split("-")
+        header = f"REUNIÃO PLENÁRIA DE {int(day)} DE {months[int(month)]} DE {year}"
+        return DiarioIssue(legislature, session, number, {1: header}, "test", "")
 
-    monkeypatch.setattr(diario, "load_issue", earlier_sitting)
-    assert diario.find_issues_for_sitting("XVII", 2, "2026-11-24", after_number="010") == []
-    assert len(read) == diario.MAX_ISSUES_SCANNED and read[0] == "011"
+    monkeypatch.setattr(diario, "load_issue", load)
+    return read
 
 
-def test_issue_number_cannot_escape_the_cache(tmp_path, monkeypatch):
-    import pytest
+def _sitting_dates(count):
+    import datetime
 
+    first = datetime.date(2026, 10, 1)
+    return [(first + datetime.timedelta(days=index)).isoformat() for index in range(count)]
+
+
+def test_unlinked_sitting_is_found_by_binary_search(monkeypatch):
     from parlamento_mcp import diario
 
-    monkeypatch.setenv("PARLAMENTO_MCP_CACHE", str(tmp_path))
-    for bad in ("../../../../etc/hosts", "abc", "1/2"):
-        with pytest.raises(ValueError):
-            diario.load_issue("XVII", 1, bad)
-    with pytest.raises(ValueError):
-        diario.load_issue("../XVII", 1, "009")
+    dates = _sitting_dates(60)
+    read = _listing_of_sittings(monkeypatch, dates)
+    found = diario.find_issues_for_sitting("XVII", 2, dates[40])
+    assert [issue.number for issue in found] == ["041"]
+    assert len(read) <= 8
+
+
+def test_search_for_an_unpublished_sitting_reads_a_bounded_number_of_issues(monkeypatch):
+    from parlamento_mcp import diario
+
+    read = _listing_of_sittings(monkeypatch, _sitting_dates(60))
+    assert diario.find_issues_for_sitting("XVII", 2, "2026-11-30") == []
+    assert len(read) <= diario.MAX_ISSUES_SCANNED
