@@ -80,7 +80,7 @@ CREATE TABLE speeches (
     last_page INTEGER
 );
 CREATE INDEX speeches_by_initiative ON speeches(initiative_id);
--- Every plenary sitting that debated an initiative, including the newest ones, whose speakers the open data
+-- Every sitting (plenary or Comissão Permanente) that debated an initiative, including the newest ones, whose speakers the open data
 -- has not listed yet.
 CREATE TABLE debate_sittings (
     initiative_id TEXT,
