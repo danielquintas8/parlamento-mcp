@@ -514,7 +514,8 @@ def get_debate(
     Diário text of the pages where they spoke. Optionally restrict to one sitting_date (YYYY-MM-DD).
 
     Sittings that debated the initiative but whose speakers the open data does not list yet come under
-    sittings_without_speaker_list, with the Diário issue that holds the whole sitting.
+    sittings_without_speaker_list, with the Diário issue that holds the whole sitting (looked up only when
+    include_text is true).
     The speaker list and that list come only with the first window (offset 0); the speaker list holds at most max_speakers entries;
     long debates such as the State Budget have hundreds, so filter by sitting_date to see them all."""
     legislature = _legislature(legislature)
