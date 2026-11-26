@@ -1,0 +1,303 @@
+"""The Diário da Assembleia da República, I série: full page text of each plenary sitting.
+
+Two official sources, tried in order:
+1. the open-data portal (JSON with the text of every page), which lags months behind;
+2. the Série I listing on parlamento.pt, which links a PDF of each issue; it shows the current session and
+   switches to another legislature or session through the page's own form.
+"""
+
+from __future__ import annotations
+
+import html
+import io
+import json
+import re
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from pypdf import PdfReader
+
+from . import ar_site
+from .ar_site import normalize_label
+from .parsing import normalize_issue_number, roman_to_int
+
+
+@dataclass
+class DiarioIssue:
+    legislature: str
+    session: int
+    number: str
+    pages: dict[int, str]
+    source: str
+    source_url: str
+
+    def text(self, first_page: int | None = None, last_page: int | None = None) -> str:
+        """Pages joined in order, each preceded by a '[página N]' marker so quotes can be cited."""
+        selected = [
+            page for page in sorted(self.pages)
+            if (first_page is None or page >= first_page) and (last_page is None or page <= last_page)
+        ]
+        return "\n".join(f"[página {page}]\n{self.pages[page]}" for page in selected)
+
+
+def _issue_cache_path(legislature: str, session: int, number: str) -> Path:
+    return ar_site.cache_dir() / "diario" / legislature / f"{session:02d}" / f"{number}.json"
+
+
+_PARAGRAPH_END = re.compile(r"</p>|<br\s*/?>", re.IGNORECASE)
+_TAG = re.compile(r"<[^>]+>")
+
+
+def html_page_to_text(page_html: str) -> str:
+    text = html.unescape(_TAG.sub("", _PARAGRAPH_END.sub("\n", page_html or "")))
+    lines = [re.sub(r"[ \t ]+", " ", line).strip() for line in text.splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def _find_pages(node) -> list | None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key.casefold() == "pages" and isinstance(value, list):
+                return value
+            found = _find_pages(value)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for item in node:
+            found = _find_pages(item)
+            if found is not None:
+                return found
+    return None
+
+
+def _from_open_data(legislature: str, session: int, number: str) -> DiarioIssue:
+    issue_label = f"Número {number}"
+    _, links = ar_site.follow_folders(
+        ar_site.DIARIO_DATASET_PAGE,
+        ["Série I", f"{legislature} Legislatura", f"Sessão {session:02d}", issue_label],
+    )
+    json_link = next((link for link in links if link.label.casefold().endswith(".json.txt")), None)
+    if json_link is None:
+        raise ar_site.NotPublished(f"no JSON file in open-data folder {issue_label}")
+    document = json.loads(ar_site.fetch_bytes(json_link.url).decode("utf-8-sig"))
+    pages = {
+        int(page["page"]): html_page_to_text(page.get("text") or "")
+        for page in (_find_pages(document) or [])
+        if str(page.get("page", "")).isdigit()
+    }
+    if not pages:
+        raise ar_site.NotPublished(f"open-data file for {issue_label} has no page text")
+    return DiarioIssue(legislature, session, number, pages, "open-data JSON", json_link.url)
+
+
+_SELECTED_OPTION = re.compile(r"<option\b[^>]*selected[^>]*>([^<]*)</option>", re.IGNORECASE)
+_LISTED_ISSUE = re.compile(r"DAR I S[ée]rie n\.?º\s*([0-9]+(?:\s*S\d+)?)", re.IGNORECASE)
+
+
+def listing_scope(page_html: str) -> tuple[str | None, int | None]:
+    """Which legislature and session the Série I listing page currently shows (its selected options)."""
+    legislature = session = None
+    for option in _SELECTED_OPTION.findall(page_html):
+        label = normalize_label(option)
+        legislature_match = re.match(r"([IVXL]+) Legislatura", label)
+        session_match = re.match(r"(\d+)\.ª Sessão Legislativa", label)
+        if legislature_match:
+            legislature = legislature_match.group(1)
+        elif session_match:
+            session = int(session_match.group(1))
+    return legislature, session
+
+
+def listed_issue_urls(page_html: str) -> dict[str, str]:
+    """Issue number -> PDF URL, from the Série I listing page (the first link wins when a number repeats)."""
+    issues: dict[str, str] = {}
+    for link in ar_site.parse_links(page_html, ar_site.DIARIO_SERIES_I_LIST_PAGE):
+        match = _LISTED_ISSUE.fullmatch(link.label.strip())
+        if match:
+            issues.setdefault(normalize_issue_number(match.group(1)), link.url)
+    return issues
+
+
+_INPUT = re.compile(r"<input\b[^>]*>", re.IGNORECASE)
+_SELECT = re.compile(r'<select\b[^>]*name="([^"]+)"[^>]*>(.*?)</select>', re.IGNORECASE | re.DOTALL)
+_OPTION = re.compile(r'<option\b([^>]*)value="([^"]*)"[^>]*>([^<]*)', re.IGNORECASE)
+
+
+def _form_state(page_html: str) -> tuple[dict[str, str], dict[str, list[tuple[str, str]]]]:
+    """The hidden ASP.NET fields with the current selection of each dropdown, and each dropdown's options."""
+    fields: dict[str, str] = {}
+    for tag in _INPUT.findall(page_html):
+        name = re.search(r'name="([^"]+)"', tag)
+        if name and re.search(r'type="hidden"', tag, re.IGNORECASE):
+            value = re.search(r'value="([^"]*)"', tag)
+            fields[html.unescape(name.group(1))] = html.unescape(value.group(1)) if value else ""
+    dropdowns: dict[str, list[tuple[str, str]]] = {}
+    for name, body in _SELECT.findall(page_html):
+        options = _OPTION.findall(body)
+        name = html.unescape(name)
+        dropdowns[name] = [(html.unescape(value), normalize_label(label)) for _, value, label in options]
+        selected = next((html.unescape(value) for attributes, value, _ in options if "selected" in attributes), None)
+        if selected is not None or options:
+            fields[name] = selected if selected is not None else html.unescape(options[0][1])
+    return fields, dropdowns
+
+
+def _choose(client, page_html: str, dropdown_suffix: str, label_prefix: str) -> str:
+    """Post the listing form back with one dropdown changed, as the page's own onchange handler does."""
+    fields, dropdowns = _form_state(page_html)
+    name = next((key for key in dropdowns if key.endswith(dropdown_suffix)), None)
+    value = next((value for value, label in dropdowns.get(name, []) if label.startswith(label_prefix)), None)
+    if name is None or value is None:
+        raise ar_site.NotPublished(f"the Série I listing offers no option {label_prefix!r}")
+    fields.update({name: value, "__EVENTTARGET": name, "__EVENTARGUMENT": ""})
+    response = client.post(ar_site.DIARIO_SERIES_I_LIST_PAGE, data=fields)
+    response.raise_for_status()
+    return response.text
+
+
+_listing_cache: dict[tuple[str, int], tuple[float, dict[str, str]]] = {}
+LISTING_MAX_AGE_SECONDS = 3600
+
+
+def listing_for(legislature: str, session: int) -> dict[str, str]:
+    """Issue number -> PDF URL for one legislature and session, switching the listing page's dropdowns if needed."""
+    cached = _listing_cache.get((legislature, session))
+    if cached and time.time() - cached[0] < LISTING_MAX_AGE_SECONDS:
+        return cached[1]
+    with ar_site.http_client() as client:
+        response = client.get(ar_site.DIARIO_SERIES_I_LIST_PAGE)
+        response.raise_for_status()
+        page_html = response.text
+        if listing_scope(page_html)[0] != legislature:
+            page_html = _choose(client, page_html, "ddlLegislatura", f"{legislature} Legislatura")
+        if listing_scope(page_html)[1] != session:
+            page_html = _choose(client, page_html, "ddlSessaoLegislativa", f"{session}.ª Sessão")
+    if listing_scope(page_html) != (legislature, session):
+        raise ar_site.NotPublished(f"could not switch the Série I listing to {legislature} session {session}")
+    issues = listed_issue_urls(page_html)
+    _listing_cache[(legislature, session)] = (time.time(), issues)
+    return issues
+
+
+def _from_listing(legislature: str, session: int, number: str) -> DiarioIssue:
+    url = listing_for(legislature, session).get(number)
+    if url is None:
+        raise ar_site.NotPublished(f"issue {number} is not (yet) in the Série I listing for {legislature} session {session}")
+    reader = PdfReader(io.BytesIO(ar_site.fetch_bytes(url)))
+    pages = {index + 1: (page.extract_text() or "").strip() for index, page in enumerate(reader.pages)}
+    return DiarioIssue(legislature, session, number, pages, "Série I PDF", url)
+
+
+def load_issue(legislature: str, session: int, number: str | int) -> DiarioIssue:
+    """Load an issue from cache, open data or the Série I PDF listing, in that order."""
+    number = normalize_issue_number(number)
+    roman_to_int(legislature)  # rejects anything that is not a legislature numeral
+    cached = _issue_cache_path(legislature, session, number)
+    if cached.exists():
+        stored = json.loads(cached.read_text(encoding="utf-8"))
+        return DiarioIssue(
+            legislature, session, number, {int(page): text for page, text in stored["pages"].items()},
+            stored["source"], stored["source_url"],
+        )
+    failures = []
+    for loader in (_from_open_data, _from_listing):
+        try:
+            issue = loader(legislature, session, number)
+        except ar_site.NotPublished as error:
+            failures.append(str(error))
+            continue
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        cached.write_text(
+            json.dumps({"pages": issue.pages, "source": issue.source, "source_url": issue.source_url}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        return issue
+    raise ar_site.NotPublished(
+        f"Diário I série {legislature} session {session} issue {number} is not available: " + "; ".join(failures)
+    )
+
+
+MONTHS = {
+    "janeiro": 1, "fevereiro": 2, "março": 3, "marco": 3, "abril": 4, "maio": 5, "junho": 6,
+    "julho": 7, "agosto": 8, "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12,
+}
+# The open-data text drops the spaces: 'REUNIÃOPLENÁRIADE4DEJULHODE 2025'; the PDF keeps them.
+_SITTING_HEADER = re.compile(
+    r"REUNI[ÃA]O\s*PLEN[ÁA]RIA\s*DE\s*(\d{1,2})\s*DE\s*([A-ZÇ]+?)\s*DE\s*(\d{4})", re.IGNORECASE
+)
+
+
+def sitting_date_of(issue: DiarioIssue) -> str | None:
+    """The date of the plenary sitting an issue records, read from its first page header (YYYY-MM-DD)."""
+    for page in sorted(issue.pages)[:2]:
+        match = _SITTING_HEADER.search(issue.pages[page])
+        if match:
+            month = MONTHS.get(match.group(2).casefold())
+            if month:
+                return f"{int(match.group(3)):04d}-{month:02d}-{int(match.group(1)):02d}"
+    return None
+
+
+def find_issues_for_sitting(legislature: str, session: int, sitting_date: str, after_number: str | None) -> list[DiarioIssue]:
+    """Issues of a session, listed after `after_number`, whose first page records the given sitting.
+
+    Used when the open data has not yet linked the sitting to its issue. Issues are read in order and the
+    search stops at the first issue that records a later sitting.
+    """
+    found = []
+    numbers = sorted(number for number in listing_for(legislature, session) if after_number is None or number > after_number)
+    for number in numbers:
+        try:
+            issue = load_issue(legislature, session, number)
+        except ar_site.NotPublished:
+            continue
+        recorded = sitting_date_of(issue)
+        if recorded == sitting_date:
+            found.append(issue)
+        elif recorded and recorded > sitting_date:
+            break
+    return found
+
+
+def _flexible(phrase: str) -> str:
+    """A regex for a phrase that tolerates line breaks and either form of Portuguese accents from PDF text."""
+    accent_classes = {"ç": "[çc]", "õ": "[õo]", "ã": "[ãa]", "à": "[àa]", "ê": "[êe]", "é": "[ée]"}
+    pieces = []
+    for word in phrase.split():
+        pieces.append("".join(accent_classes.get(character, re.escape(character)) for character in word))
+    return r"\s+".join(pieces)
+
+
+WRITTEN_STATEMENTS = re.compile(_flexible("declarações de voto enviadas à Mesa"), re.IGNORECASE)
+ORAL_STATEMENTS = re.compile(_flexible("declarações de voto orais") + "|" + _flexible("declaração de voto oral"), re.IGNORECASE)
+STATEMENTS_END = re.compile(r"Presen[çc]as\s+e\s+faltas|A\s+DIVIS[ÃA]O\s+DE\s+REDA[ÇC][ÃA]O", re.IGNORECASE)
+ANY_STATEMENT_MENTION = re.compile(_flexible("declaração de voto") + "|" + _flexible("declarações de voto"), re.IGNORECASE)
+# The sitting opens with a line of its own, "Eram 15 horas e 4 minutos."; the summary before it can also
+# mention vote statements, so oral statements are searched only after this line.
+SITTING_OPENS = re.compile(r"^\s*Eram \d+ horas", re.MULTILINE)
+
+
+def vote_statement_sections(issue_text: str) -> dict[str, str | int | None]:
+    """The raw text of the oral and written vote-statement parts of a sitting's Diário.
+
+    Oral: from the first mention of oral vote statements after the sitting opens, to the written section
+    (or the end). Written: the 'Declarações de voto enviadas à Mesa para publicação' section, up to the
+    attendance list. Both are cut from the official text without any rewording.
+    """
+    written_match = WRITTEN_STATEMENTS.search(issue_text)
+    written = None
+    oral_limit = len(issue_text)
+    if written_match:
+        start = issue_text.rfind("\n", 0, written_match.start()) + 1
+        end_match = STATEMENTS_END.search(issue_text, written_match.end())
+        written = issue_text[start : end_match.start() if end_match else len(issue_text)].strip()
+        oral_limit = start
+    opening = SITTING_OPENS.search(issue_text)
+    oral_match = ORAL_STATEMENTS.search(issue_text, opening.end() if opening else 0, oral_limit)
+    oral = None
+    if oral_match:
+        start = issue_text.rfind("\n", 0, oral_match.start()) + 1
+        oral = issue_text[start:oral_limit].strip()
+    mentions = len(ANY_STATEMENT_MENTION.findall(issue_text))
+    return {"oral": oral, "written": written, "mentions_of_vote_statements": mentions}
