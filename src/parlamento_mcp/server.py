@@ -402,9 +402,13 @@ def _issues_for_sitting(legislature: str, sitting_date: str) -> tuple[list[diari
         issue, error = _load_issue_or_error(legislature, reference["session"], reference["number"])
         if issue is None:
             unavailable.append(error)
-        else:
-            issues.append(issue)
-    if linked:
+            continue
+        recorded = diario.sitting_date_of(issue)
+        if recorded and recorded != sitting_date:
+            unavailable.append(f"issue {issue.session}/{issue.number} records the sitting of {recorded}, not {sitting_date}; skipped")
+            continue
+        issues.append(issue)
+    if issues or (linked and not unavailable):
         return issues, unavailable
     candidates = [(previous["session"], previous["number"]), (previous["session"] + 1, None)] if previous and previous["session"] else [(1, None)]
     for session, after_number in candidates:

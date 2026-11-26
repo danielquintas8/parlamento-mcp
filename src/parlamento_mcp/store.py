@@ -23,7 +23,7 @@ from .parsing import (
 
 DATASET_MAX_AGE_SECONDS = 24 * 3600
 RETRY_AFTER_FAILURE_SECONDS = 3600
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
@@ -220,10 +220,17 @@ def build_database(legislature: str, json_path: Path, db_path: Path) -> None:
                         ],
                     )
         connection.execute("INSERT INTO initiatives_fts(initiatives_fts) VALUES ('rebuild')")
+        # A few speeches under one sitting date link to a later issue (2025-06-27: 174 speeches in issue 006,
+        # 2 in issue 009). A sitting's issue is the one most of its speeches link to.
         connection.execute(
             """INSERT OR IGNORE INTO sitting_issues
-               SELECT ?, sitting_date, diario_session, diario_number, NULL FROM speeches
-               WHERE sitting_date != '' AND diario_session IS NOT NULL AND diario_number IS NOT NULL""",
+               SELECT ?, sitting_date, diario_session, diario_number, NULL FROM (
+                   SELECT sitting_date, diario_session, diario_number, COUNT(*) AS speeches,
+                          MAX(COUNT(*)) OVER (PARTITION BY sitting_date) AS most
+                   FROM speeches
+                   WHERE sitting_date != '' AND diario_session IS NOT NULL AND diario_number IS NOT NULL
+                   GROUP BY sitting_date, diario_session, diario_number)
+               WHERE speeches = most""",
             (legislature,),
         )
         for (url,) in connection.execute(
