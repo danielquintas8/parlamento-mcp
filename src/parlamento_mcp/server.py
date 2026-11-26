@@ -280,7 +280,8 @@ def list_votes(
 
     party + position filter by how a party voted: position is 'in_favour', 'against', 'abstention' or 'absent'
     (party alone matches any position). result: 'Aprovado' / 'Rejeitado'. phase matches the published phase,
-    e.g. 'Generalidade', 'Final Global', 'Especialidade'. body: 'plenary', 'committee' or 'any'.
+    e.g. 'Generalidade', 'Final Global', 'Especialidade'. body: 'plenary', 'committee' or 'any' ('any' also
+    returns the few votes of the Comissão Permanente, which sits when the plenary does not).
     query searches initiative titles.
     """
     legislature = _legislature(legislature)
