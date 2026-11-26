@@ -226,8 +226,8 @@ def build_database(legislature: str, json_path: Path, db_path: Path) -> None:
                WHERE sitting_date != '' AND diario_session IS NOT NULL AND diario_number IS NOT NULL""",
             (legislature,),
         )
-        for url, sitting_date in connection.execute(
-            "SELECT diario_url, sitting_date FROM speeches WHERE diario_url IS NOT NULL GROUP BY diario_session, diario_number"
+        for (url,) in connection.execute(
+            "SELECT MIN(diario_url) FROM speeches WHERE diario_url IS NOT NULL GROUP BY diario_session, diario_number"
         ).fetchall():
             reference = diario_ref_from_url(url)
             if reference:

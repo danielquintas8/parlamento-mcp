@@ -62,7 +62,7 @@ def test_atomic_write_leaves_no_temporary_file(tmp_path):
 
 
 def test_index_is_rebuilt_when_the_json_on_disk_changes(cache):
-    db_path = store.ensure_database("XVII")
+    store.ensure_database("XVII")
     json_path = store.dataset_path("XVII")
     data = json.loads(json_path.read_text(encoding="utf-8"))
     json_path.write_text(json.dumps(data[:1], ensure_ascii=False), encoding="utf-8")
