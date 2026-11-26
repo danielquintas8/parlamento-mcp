@@ -23,3 +23,9 @@ def test_position_without_party_is_rejected(cache):
 def test_party_and_position_filter(cache):
     against = server.list_votes(party="PS", position="against", limit=50)["results"]
     assert against and all(any(entry.endswith("PS") for entry in vote["positions"]["against"]) for vote in against)
+
+
+def test_party_filter_ignores_letter_case(cache):
+    upper = server.list_votes(party="PS", limit=50)["results"]
+    lower = server.list_votes(party="ps", limit=50)["results"]
+    assert upper and [vote["vote_id"] for vote in lower] == [vote["vote_id"] for vote in upper]

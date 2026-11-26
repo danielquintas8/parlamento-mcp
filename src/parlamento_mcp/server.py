@@ -310,7 +310,7 @@ def list_votes(
         clauses.append(
             "EXISTS (SELECT 1 FROM vote_positions WHERE vote_positions.vote_id = votes.vote_id "
             "AND vote_positions.initiative_id = votes.initiative_id AND vote_positions.body = votes.body "
-            f"AND vote_positions.party = ?{position_clause})"
+            f"AND UPPER(vote_positions.party) = UPPER(?){position_clause})"
         )
         parameters += [party, position] if position else [party]
     if result:
