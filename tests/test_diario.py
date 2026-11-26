@@ -297,3 +297,18 @@ def test_chair_deferring_statements_does_not_open_them():
 def test_chair_lines_that_do_not_open_oral_statements(chair_line):
     text = f"Eram 15 horas.\n{chair_line}\nSubmetido à votação, foi aprovado.\n"
     assert vote_statement_sections(text)["oral"] is None
+
+
+@pytest.mark.parametrize("chair_line", [
+    # Real text from 1/105: the name comes first and the floor follows.
+    "O Sr. Presidente: — Sr. Deputado Hugo Soares, para uma declaração de voto, tem a palavra.",
+    "O Sr. Presidente: — Sr. Deputado Paulo Núncio, do CDS-PP, tem a palavra para uma declaração de voto.",
+])
+def test_chair_naming_the_speaker_first_opens_statements(chair_line):
+    text = (
+        "Eram 15 horas.\nSubmetido à votação, foi aprovado.\n"
+        f"{chair_line}\n"
+        "O Sr. Hugo Soares (PSD): — Sr. Presidente, votámos a favor porque o País precisa.\n"
+        "Eram 13 horas e 11 minutos.\n"
+    )
+    assert "votámos a favor porque o País precisa" in vote_statement_sections(text)["oral"]

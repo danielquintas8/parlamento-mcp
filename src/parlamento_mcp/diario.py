@@ -354,16 +354,12 @@ CHAIR_OPENS_BEFORE = re.compile(
     r"passamos|passar|dar\s+in[íi]cio|come[çc]ar|para\s+(as|a|uma)\b|para\s+fazer|primeira|desde\s+j[áa]|temos\s+agora",
     re.IGNORECASE,
 )
-# The floor goes to someone named: a deputy or a group ("dou a palavra à Sr.ª Deputada Paula Santos", "dou a
-# palavra ao Livre", "tem a palavra, para uma declaração de voto, o Sr. Deputado Hugo Costa"). A general offer
-# does not open statements: in 2/007 the chair says "se quiserem apresentar declarações de voto, pedem a palavra e
-# eu dou a palavra para esse efeito".
 CHAIR_GIVES_FLOOR = re.compile(
-    r"\b(tem|dou)\s+(?:agora\s+|ent[ãa]o\s+|j[áa]\s+)?a\s+palavra\b(?:\s*,[^.!?]{0,80}?,)?"
-    r"\s+(?:ao|à|o|a)\s+(?:Sr\.(?:ª)?\s+)?(?:Deputad[oa]\b|(?-i:[A-ZÁÉÍÓÚÂÊÔ]))"
-    r"|tem\s+in[íi]cio",
-    re.IGNORECASE,
+    r"\b(tem|dou)\s+(?:agora\s+|ent[ãa]o\s+|j[áa]\s+)?a\s+palavra|tem\s+in[íi]cio", re.IGNORECASE
 )
+# A general offer gives nobody the floor: in 2/007 the chair says, during the votes, "se quiserem apresentar
+# declarações de voto, pedem a palavra e eu dou a palavra para esse efeito".
+CHAIR_OFFERS = re.compile(r"\bse\s+quise(?:r|rem)\b|para\s+esse\s+efeito", re.IGNORECASE)
 CHAIR_DEFERS = re.compile(
     r"no\s+final|procederemos|ter[ãa]o\s+direito|inscri[çc]|fica\s+registad|anunci|antes\s+de", re.IGNORECASE
 )
@@ -399,14 +395,14 @@ def _sentence_start(issue_text: str, turn_end: int, position: int) -> int:
 def _chair_opens(issue_text: str, mention: re.Match, sentence_start: int, next_turn: int) -> bool:
     before = issue_text[sentence_start : mention.start()]
     after = issue_text[mention.end() : min(next_turn, mention.end() + 300)]
-    if CHAIR_DEFERS.search(before):
+    sentence_end = SENTENCE_END.search(after)
+    sentence = before + mention.group(0) + (after[: sentence_end.start()] if sentence_end else after)
+    if CHAIR_DEFERS.search(before) or CHAIR_OFFERS.search(sentence):
         return False
     if ORAL_STATEMENTS.match(issue_text, mention.start()):
         return bool(CHAIR_OPENS_BEFORE.search(before) or CHAIR_GIVES_FLOOR.search(after))
     # Without the word "oral" ("dou agora a palavra à Sr.ª Deputada Andreia Galvão, para proferir a sua
     # declaração de voto"), only giving the floor in the same sentence opens a statement; written ones never do.
-    sentence_end = SENTENCE_END.search(after)
-    sentence = before + mention.group(0) + (after[: sentence_end.start()] if sentence_end else after)
     return bool(CHAIR_GIVES_FLOOR.search(sentence)) and not WRITTEN_WORD.search(sentence)
 
 
