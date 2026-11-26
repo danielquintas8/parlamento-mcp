@@ -86,3 +86,8 @@ def test_paginate_walks_to_the_end():
     assert (len(first["text"]), first["next_offset"]) == (1000, 1000)
     last = paginate(text, 2000, 1000)
     assert (len(last["text"]), last["next_offset"], last["total_chars"]) == (500, None, 2500)
+
+
+def test_paginate_caps_the_window():
+    window = paginate("y" * 300_000, 0, 10_000_000)
+    assert len(window["text"]) == 100_000 and window["next_offset"] == 100_000

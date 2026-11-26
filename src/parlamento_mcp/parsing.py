@@ -159,10 +159,14 @@ def authors_of(initiative: dict[str, Any]) -> list[str]:
     return authors
 
 
+# One window stays well inside an agent's context; longer texts are read in several calls.
+MAX_WINDOW_CHARS = 100_000
+
+
 def paginate(text: str, offset: int, max_chars: int) -> dict[str, Any]:
-    """A window of a long text, with the offset to continue from (None at the end)."""
+    """A window of a long text (1,000 to 100,000 characters), with the offset to continue from (None at the end)."""
     offset = max(0, offset)
-    max_chars = max(1000, max_chars)
+    max_chars = min(max(1000, max_chars), MAX_WINDOW_CHARS)
     window = text[offset : offset + max_chars]
     end = offset + len(window)
     return {
