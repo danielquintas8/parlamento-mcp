@@ -1,0 +1,26 @@
+[project]
+name = "parlamento-mcp"
+version = "0.1.0"
+description = "MCP server for Portuguese Parliament records: votes, debates and vote statements, as official text"
+readme = "README.md"
+authors = [
+    { name = "danielquintas8", email = "daniel.quintas.lopes@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28",
+    "mcp>=2.3",
+    "pypdf>=7.1",
+]
+
+[project.scripts]
+parlamento-mcp = "parlamento_mcp:main"
+
+[build-system]
+requires = ["uv_build>=0.10.9,<0.11.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
