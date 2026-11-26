@@ -259,13 +259,16 @@ MONTHS = {
     "julho": 7, "agosto": 8, "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12,
 }
 # The open-data text drops the spaces: 'REUNIÃOPLENÁRIADE4DEJULHODE 2025'; the PDF keeps them.
+# "REUNIÃO PLENÁRIA DE 28 DE OUTUBRO DE 2026", or for the Comissão Permanente, which sits when the plenary does
+# not, "COMISSÃO PERMANENTE\nREUNIÃODE27DEAGOSTODE 2025" (1/015).
 _SITTING_HEADER = re.compile(
-    r"REUNI[ÃA]O\s*PLEN[ÁA]RIA\s*DE\s*(\d{1,2})\s*DE\s*([A-ZÇ]+?)\s*DE\s*(\d{4})", re.IGNORECASE
+    r"(?:REUNI[ÃA]O\s*PLEN[ÁA]RIA|COMISS[ÃA]O\s*PERMANENTE\s*REUNI[ÃA]O)\s*DE\s*(\d{1,2})\s*DE\s*([A-ZÇ]+?)\s*DE\s*(\d{4})",
+    re.IGNORECASE,
 )
 
 
 def sitting_date_of(issue: DiarioIssue) -> str | None:
-    """The date of the plenary sitting an issue records, read from its first page header (YYYY-MM-DD)."""
+    """The date of the sitting (plenary or Comissão Permanente) an issue records, from its first page header."""
     for page in sorted(issue.pages)[:2]:
         match = _SITTING_HEADER.search(issue.pages[page])
         if match:

@@ -113,6 +113,11 @@ def test_sitting_date_from_open_data_header_without_spaces():
     assert sitting_date_of(issue) == "2025-07-04"
 
 
+def test_sitting_date_from_standing_committee_header():
+    # Real first page of 1/015, a Comissão Permanente meeting published on 28 August 2025.
+    page = "XVII LEGISLATURA 1.ª SESSÃO LEGISLATIVA (2025-2026)\nCOMISSÃO PERMANENTE\nREUNIÃODE27DEAGOSTODE 2025\nPresidente"
+    assert sitting_date_of(DiarioIssue("XVII", 1, "015", {1: page}, "test", "")) == "2025-08-27"
+
 def test_sitting_date_from_pdf_header():
     issue = DiarioIssue("XVII", 2, "016", {1: "XVII LEGISLATURA 2.ª SESSÃO LEGISLATIVA (2026-2027)\n\nREUNIÃO PLENÁRIA DE 28 DE OUTUBRO DE 2026"}, "test", "")
     assert sitting_date_of(issue) == "2026-10-28"
