@@ -51,7 +51,6 @@ def document_text(url: str) -> dict[str, str]:
         detected, text = "docx", docx_text(content)
     else:
         detected, text = "html", html_text(content)
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(text, encoding="utf-8")
-    format_path.write_text(detected)
+    ar_site.atomic_write_text(cache_path, text)
+    ar_site.atomic_write_text(format_path, detected)
     return {"format": detected, "text": text}

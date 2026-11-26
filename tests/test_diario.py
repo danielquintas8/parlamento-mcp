@@ -146,3 +146,17 @@ def test_form_state_carries_hidden_fields_and_selections():
     assert fields["__VIEWSTATE"] == "abc&d"
     assert fields["ctl00$x$ddlSessaoLegislativa"] == "s2"
     assert dropdowns["ctl00$x$ddlSessaoLegislativa"] == [("s2", "2.ª Sessão Legislativa"), ("s1", "1.ª Sessão Legislativa")]
+
+
+def test_damaged_cached_issue_is_fetched_again(tmp_path, monkeypatch):
+    from parlamento_mcp import diario
+
+    monkeypatch.setenv("PARLAMENTO_MCP_CACHE", str(tmp_path))
+    damaged = tmp_path / "diario" / "XVII" / "01" / "009.json"
+    damaged.parent.mkdir(parents=True)
+    damaged.write_text('{"pages": {"1": "truncated')
+    fresh = DiarioIssue("XVII", 1, "009", {1: "REUNIÃO PLENÁRIA DE 4 DE JULHO DE 2025"}, "open-data JSON", "https://app.parlamento.pt/x")
+    monkeypatch.setattr(diario, "_from_open_data", lambda legislature, session, number: fresh)
+    issue = diario.load_issue("XVII", 1, "009")
+    assert issue.pages == fresh.pages
+    assert diario.load_issue("XVII", 1, "009").source == "open-data JSON"

@@ -195,11 +195,14 @@ def load_issue(legislature: str, session: int, number: str | int) -> DiarioIssue
     roman_to_int(legislature)  # rejects anything that is not a legislature numeral
     cached = _issue_cache_path(legislature, session, number)
     if cached.exists():
-        stored = json.loads(cached.read_text(encoding="utf-8"))
-        return DiarioIssue(
-            legislature, session, number, {int(page): text for page, text in stored["pages"].items()},
-            stored["source"], stored["source_url"],
-        )
+        try:
+            stored = json.loads(cached.read_text(encoding="utf-8"))
+            return DiarioIssue(
+                legislature, session, number, {int(page): text for page, text in stored["pages"].items()},
+                stored["source"], stored["source_url"],
+            )
+        except (ValueError, KeyError, AttributeError):
+            cached.unlink(missing_ok=True)  # damaged copy: fetch the issue again
     failures = []
     for loader in (_from_open_data, _from_listing):
         try:
@@ -207,10 +210,8 @@ def load_issue(legislature: str, session: int, number: str | int) -> DiarioIssue
         except ar_site.NotPublished as error:
             failures.append(str(error))
             continue
-        cached.parent.mkdir(parents=True, exist_ok=True)
-        cached.write_text(
-            json.dumps({"pages": issue.pages, "source": issue.source, "source_url": issue.source_url}, ensure_ascii=False),
-            encoding="utf-8",
+        ar_site.atomic_write_text(
+            cached, json.dumps({"pages": issue.pages, "source": issue.source, "source_url": issue.source_url}, ensure_ascii=False)
         )
         return issue
     raise ar_site.NotPublished(
