@@ -175,7 +175,10 @@ def _listing_of_sittings(monkeypatch, sitting_dates):
 
     def load(legislature, session, number):
         read.append(number)
-        year, month, day = sitting_dates[int(number) - 1].split("-")
+        sitting = sitting_dates[int(number) - 1]
+        if sitting is None:  # an issue without a plenary header, such as a Comissão Permanente sitting
+            return DiarioIssue(legislature, session, number, {1: "REUNIÃO DA COMISSÃO PERMANENTE"}, "test", "")
+        year, month, day = sitting.split("-")
         header = f"REUNIÃO PLENÁRIA DE {int(day)} DE {months[int(month)]} DE {year}"
         return DiarioIssue(legislature, session, number, {1: header}, "test", "")
 
@@ -206,6 +209,30 @@ def test_search_for_an_unpublished_sitting_reads_a_bounded_number_of_issues(monk
     read = _listing_of_sittings(monkeypatch, _sitting_dates(60))
     assert diario.find_issues_for_sitting("XVII", 2, "2026-11-30") == []
     assert len(read) <= diario.MAX_ISSUES_SCANNED
+
+
+@pytest.mark.parametrize("position", [0, 1, 29, 30, 58])
+def test_sitting_after_issues_without_a_plenary_header_is_found(monkeypatch, position):
+    from parlamento_mcp import diario
+
+    dates = _sitting_dates(60)
+    target = dates[position + 1]
+    dates[position] = None  # like 1/115 before 1/116, or the solemn sitting 1/084 before 1/085
+    if position > 0:
+        dates[position - 1] = None
+    _listing_of_sittings(monkeypatch, dates)
+    found = diario.find_issues_for_sitting("XVII", 2, target)
+    assert [issue.number for issue in found] == [f"{position + 2:03d}"]
+
+
+def test_spent_search_budget_is_reported(monkeypatch):
+    from parlamento_mcp import ar_site, diario
+
+    dates = _sitting_dates(60)
+    _listing_of_sittings(monkeypatch, dates)
+    monkeypatch.setattr(diario, "MAX_ISSUES_SCANNED", 2)
+    with pytest.raises(ar_site.NotPublished, match="gave up"):
+        diario.find_issues_for_sitting("XVII", 2, dates[40])
 
 
 # Wordings with which the chair opens oral statements in other sittings (Diário I série, XVII, 1.ª sessão).

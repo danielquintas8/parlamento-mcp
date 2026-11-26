@@ -310,11 +310,17 @@ def find_issues_for_sitting(legislature: str, session: int, sitting_date: str) -
                 low = middle + 1
         for number in numbers[low:]:
             issue, recorded = read_issue(number)
+            if recorded is None:
+                continue  # no plenary header: a Comissão Permanente or solemn sitting, say
             if recorded != sitting_date:
                 break
             found.append(issue)
     except _ScanBudgetSpent:
-        pass
+        if not found:
+            raise ar_site.NotPublished(
+                f"gave up after reading {MAX_ISSUES_SCANNED} issues of {legislature} session {session} without "
+                f"finding the sitting of {sitting_date}; read_diario can open a specific issue"
+            ) from None
     return found
 
 
