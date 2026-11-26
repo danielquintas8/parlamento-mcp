@@ -478,6 +478,15 @@ def get_debate(
             continue
         sources.append({"session": session, "number": number, "pages": f"{first_page}-{last_page}", "source": issue.source, "url": issue.source_url})
         parts.append(f"=== Diário I série, {session}.ª sessão, n.º {number} ===\n{issue.text(first_page, last_page)}")
+    without_pages = sorted({
+        f"{speech['diario_session']}.ª sessão n.º {speech['diario_number']}"
+        for speech in speeches if speech["diario_number"] and not speech["first_page"]
+    })
+    if without_pages:
+        unavailable.append(
+            "some speeches have no page reference in the open data, so their text is not included; read the whole "
+            "issue with read_diario: " + ", ".join(without_pages)
+        )
     output["sources"] = sources
     output["unavailable"] = unavailable
     output.update(paginate("\n\n".join(parts), offset, max_chars))
