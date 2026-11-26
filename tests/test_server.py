@@ -29,3 +29,16 @@ def test_party_filter_ignores_letter_case(cache):
     upper = server.list_votes(party="PS", limit=50)["results"]
     lower = server.list_votes(party="ps", limit=50)["results"]
     assert upper and [vote["vote_id"] for vote in lower] == [vote["vote_id"] for vote in upper]
+
+
+def test_committee_vote_is_not_linked_to_the_plenary_diario(cache):
+    committee_votes = server.list_votes(body="committee", limit=1)["results"]
+    assert committee_votes, "the sample needs at least one committee vote"
+    vote = server.get_vote(committee_votes[0]["vote_id"])
+    assert vote["sitting_diario_issues"] == []
+    assert vote["diario_status"].startswith("not a plenary vote")
+
+
+def test_plenary_vote_is_linked_to_its_sitting_issue(cache):
+    final = server.list_votes(query="nacionalidade", phase="novo decreto", limit=1)["results"][0]  # 2026-04-01, debated that day
+    assert server.get_vote(final["vote_id"])["sitting_diario_issues"]

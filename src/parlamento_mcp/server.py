@@ -359,12 +359,19 @@ def get_vote(vote_id: str, legislature: str = DEFAULT_LEGISLATURE) -> dict[str, 
             )
             for row in rows
         }
-        sitting = _sitting_issues(connection, legislature, rows[0]["date"]) if rows[0]["date"] else []
+        plenary = rows[0]["body"] == "plenary"
+        sitting = _sitting_issues(connection, legislature, rows[0]["date"]) if plenary and rows[0]["date"] else []
+    if not plenary:
+        status = "not a plenary vote: the plenary Diário does not record it"
+    elif sitting:
+        status = "known"
+    else:
+        status = "no Diário issue linked to this sitting yet (it may not be published)"
     return {
         **_vote_record(rows[0]),
         "initiatives": list(initiatives.values()),
         "sitting_diario_issues": sitting,
-        "diario_status": "known" if sitting else "no Diário issue linked to this sitting yet (it may not be published)",
+        "diario_status": status,
     }
 
 
