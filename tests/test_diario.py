@@ -254,6 +254,10 @@ OTHER_OPENINGS = {
            "Galvão, para proferir a sua declaração de voto. Tem 2 minutos para o efeito. Faça favor.",
     # Synthetic: only the floor being given marks the opening.
     "floor-only": "O Sr. Presidente: — Segue-se a declaração de voto oral do PS. Tem a palavra o Sr. Deputado Hugo Costa.",
+    # Shortened from 1/086: the floor goes to a group.
+    "086": "O Sr. Presidente: — Sendo assim, dou a palavra ao Livre para fazer a declaração de voto que anunciou.",
+    # Synthetic: the floor is given with an aside between commas.
+    "aside": "O Sr. Presidente: — Tem a palavra, para uma declaração de voto, o Sr. Deputado Hugo Costa.",
 }
 
 
@@ -286,6 +290,9 @@ def test_chair_deferring_statements_does_not_open_them():
     "O Sr. Presidente: — Antes de passarmos às declarações de voto orais, vamos só fazer a votação do parecer.",
     # A written statement is handed in, not delivered in the chamber.
     "O Sr. Presidente: — Tem a palavra o Sr. Deputado Hugo Soares sobre a declaração de voto escrita do PSD.",
+    # Real text from 2/007: a general offer during the votes, with nobody named.
+    "O Sr. Presidente: — Srs. Deputados, se quiserem apresentar declarações de voto, pedem a\npalavra e eu dou a "
+    "palavra para esse efeito.",
 ])
 def test_chair_lines_that_do_not_open_oral_statements(chair_line):
     text = f"Eram 15 horas.\n{chair_line}\nSubmetido à votação, foi aprovado.\n"
