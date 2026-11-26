@@ -158,3 +158,26 @@ def test_debate_without_a_speaker_list_points_to_its_sitting_issue(tmp_path, mon
     quick = server.get_debate("377299", include_text=False)
     assert quick["sittings_without_speaker_list"] == [{"sitting_date": "2026-10-21", "phases": ["Apreciação"]}]
     assert looked_up == []
+
+
+def test_sitting_lookup_failure_is_not_reported_as_unpublished(tmp_path, monkeypatch):
+    import json
+
+    import httpx
+
+    from parlamento_mcp import store
+
+    monkeypatch.setenv("PARLAMENTO_MCP_CACHE", str(tmp_path))
+    initiative = {"IniId": "1", "IniLeg": "XVII", "IniTitulo": "Teste", "IniEventos": [
+        {"Fase": "Apreciação", "DataFase": "2026-10-21",
+         "Intervencoesdebates": [{"dataReuniaoPlenaria": "2026-10-21", "oradores": None}]}]}
+    dataset = store.dataset_path("XVII")
+    dataset.parent.mkdir(parents=True, exist_ok=True)
+    dataset.write_text(json.dumps([initiative]), encoding="utf-8")
+
+    def unreachable(legislature, sitting_date):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(server, "_issues_for_sitting", unreachable)
+    [sitting] = server.get_debate("1")["sittings_without_speaker_list"]
+    assert "could not read everything" in sitting["note"] and "not published yet;" not in sitting["note"]

@@ -476,12 +476,18 @@ def _unlisted_sittings(legislature: str, unlisted: dict[str, list[str]], look_up
             except httpx.HTTPError as error:
                 issues, unavailable = [], [f"parlamento.pt could not be reached: {error}"]
             entry["diario_issues"] = [{"session": issue.session, "number": issue.number} for issue in issues]
-            entry["note"] = (
-                "the open data lists this debate but not its speakers; the sitting's whole Diário issue holds it: "
-                "read_diario with the issue above and look for the initiative's number"
-                if issues else
-                "no published Diário issue records this sitting yet; the Diário appears some weeks after each sitting"
-            )
+            if issues:
+                entry["note"] = (
+                    "the open data lists this debate but not its speakers; the sitting's whole Diário issue holds it: "
+                    "read_diario with the issue above and look for the initiative's number"
+                )
+            elif unavailable:
+                entry["note"] = (
+                    "no Diário issue for this sitting was found; it is probably not published yet, but the search "
+                    "could not read everything (see unavailable)"
+                )
+            else:
+                entry["note"] = "no published Diário issue records this sitting yet; the Diário appears some weeks after each sitting"
             if unavailable:
                 entry["unavailable"] = unavailable
         entries.append(entry)
