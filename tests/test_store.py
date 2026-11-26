@@ -1,6 +1,9 @@
+import json
 import multiprocessing
 import sqlite3
 import time
+
+import pytest
 
 from parlamento_mcp import ar_site, store
 
@@ -56,3 +59,32 @@ def test_atomic_write_leaves_no_temporary_file(tmp_path):
     destination = tmp_path / "issue.json"
     ar_site.atomic_write_text(destination, "{}")
     assert [path.name for path in tmp_path.iterdir()] == ["issue.json"]
+
+
+def test_index_is_rebuilt_when_the_json_on_disk_changes(cache):
+    db_path = store.ensure_database("XVII")
+    json_path = store.dataset_path("XVII")
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    json_path.write_text(json.dumps(data[:1], ensure_ascii=False), encoding="utf-8")
+    assert _counts(store.ensure_database("XVII"))["initiatives"] == 1
+
+
+def test_html_error_page_is_rejected_as_a_dataset(tmp_path):
+    page = tmp_path / "download.partial"
+    page.write_text("<!DOCTYPE html><html><body>Erro</body></html>")
+    with pytest.raises(ar_site.NotPublished):
+        store.check_json_array(page)
+    good = tmp_path / "good.partial"
+    good.write_bytes(b'\xef\xbb\xbf[{"IniId": "1"}]\n')
+    store.check_json_array(good)
+
+
+def test_requested_refresh_reports_a_failed_download(cache, monkeypatch):
+    store.ensure_database("XVII")
+
+    def failing_download(legislature):
+        raise ar_site.NotPublished("site down")
+
+    monkeypatch.setattr(store, "download_dataset", failing_download)
+    with pytest.raises(ar_site.NotPublished):
+        store.ensure_database("XVII", force_refresh=True)

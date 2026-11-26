@@ -106,7 +106,17 @@ def download_dataset(legislature: str) -> Path:
     link = ar_site.find_link(links, file_label)
     if link is None:
         raise ar_site.NotPublished(f"{file_label} not listed in the {legislature} initiatives folder")
-    return ar_site.download_to(link.url, dataset_path(legislature))
+    return ar_site.download_to(link.url, dataset_path(legislature), validate=check_json_array)
+
+
+def check_json_array(path: Path) -> None:
+    """Reject a download that is not a JSON array, such as an HTML error page served with status 200."""
+    with open(path, "rb") as handle:
+        head = handle.read(64).lstrip(b"\xef\xbb\xbf \t\r\n")
+        handle.seek(max(0, path.stat().st_size - 64))
+        tail = handle.read().rstrip()
+    if not head.startswith(b"[") or not tail.endswith(b"]"):
+        raise ar_site.NotPublished(f"{path.name} is not a JSON array; the download was kept out of the cache")
 
 
 def _speeches(initiative_id: str, event: dict[str, Any]) -> Iterator[tuple]:
@@ -233,13 +243,19 @@ def build_database(legislature: str, json_path: Path, db_path: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def _schema_is_current(db_path: Path) -> bool:
+def _index_is_current(db_path: Path, json_path: Path) -> bool:
+    """The index exists, has this code's schema, and was built from the JSON file now on disk."""
+    if not db_path.exists():
+        return False
     try:
-        with sqlite3.connect(db_path) as connection:
-            row = connection.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-        return row is not None and row[0] == str(SCHEMA_VERSION)
+        connection = sqlite3.connect(db_path)
+        try:
+            meta = dict(connection.execute("SELECT key, value FROM meta").fetchall())
+        finally:
+            connection.close()
     except sqlite3.Error:
         return False
+    return meta.get("schema_version") == str(SCHEMA_VERSION) and meta.get("source_mtime") == str(json_path.stat().st_mtime)
 
 
 def ensure_database(legislature: str, force_refresh: bool = False) -> Path:
@@ -251,15 +267,14 @@ def ensure_database(legislature: str, force_refresh: bool = False) -> Path:
     with _build_lock, ar_site.cross_process_lock(lock_path):
         json_path = dataset_path(legislature)
         db_path = database_path(legislature)
-        downloaded = False
         if force_refresh or not ar_site.is_fresh(json_path, DATASET_MAX_AGE_SECONDS):
             try:
                 download_dataset(legislature)
-                downloaded = True
             except Exception:
-                if not json_path.exists():
+                # A scheduled refresh falls back to the copy on disk; a requested one reports the failure.
+                if force_refresh or not json_path.exists():
                     raise
-        if downloaded or not db_path.exists() or not _schema_is_current(db_path):
+        if not _index_is_current(db_path, json_path):
             build_database(legislature, json_path, db_path)
         return db_path
 

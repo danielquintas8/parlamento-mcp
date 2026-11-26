@@ -10,7 +10,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -77,8 +77,9 @@ def atomic_write_text(destination: Path, text: str) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def download_to(url: str, destination: Path) -> Path:
-    """Stream a URL to disk through a unique temporary file, so a failed or concurrent download never leaves a partial file."""
+def download_to(url: str, destination: Path, validate: Callable[[Path], None] | None = None) -> Path:
+    """Stream a URL to disk through a unique temporary file, so a failed or concurrent download never leaves a
+    partial file. `validate` checks the downloaded file before it replaces the old one."""
     temporary = unique_temporary(destination)
     try:
         with http_client() as client, client.stream("GET", url) as response:
@@ -86,6 +87,8 @@ def download_to(url: str, destination: Path) -> Path:
             with open(temporary, "wb") as handle:
                 for chunk in response.iter_bytes():
                     handle.write(chunk)
+        if validate is not None:
+            validate(temporary)
         temporary.replace(destination)
     finally:
         temporary.unlink(missing_ok=True)
