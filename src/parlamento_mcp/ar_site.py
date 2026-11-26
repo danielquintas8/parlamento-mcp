@@ -24,6 +24,8 @@ BASE_URL = "https://www.parlamento.pt"
 USER_AGENT = "parlamento-mcp/0.1"
 REQUEST_TIMEOUT_SECONDS = 180.0
 CONNECT_TIMEOUT_SECONDS = 15.0
+MAX_DOCUMENT_BYTES = 60_000_000  # the largest Diário PDF seen is a few MB
+MAX_DATASET_BYTES = 400_000_000  # the XVII initiatives file is about 105 MB
 
 INITIATIVES_DATASET_PAGE = f"{BASE_URL}/Cidadania/Paginas/DAIniciativas.aspx"
 DIARIO_DATASET_PAGE = f"{BASE_URL}/Cidadania/Paginas/DAdar.aspx"
@@ -38,19 +40,38 @@ def cache_dir() -> Path:
     return directory
 
 
+class ForbiddenHost(ValueError):
+    """A request, or a redirect, left parlamento.pt."""
+
+
+def _only_parliament(request: httpx.Request) -> None:
+    # httpx runs request hooks again for every redirect, so a redirect cannot leave parlamento.pt either.
+    if not is_parliament_url(str(request.url)):
+        raise ForbiddenHost(f"refusing to fetch {request.url.host}: only parlamento.pt is allowed")
+
+
 def http_client() -> httpx.Client:
     return httpx.Client(
         headers={"User-Agent": USER_AGENT},
         timeout=httpx.Timeout(REQUEST_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS),
         follow_redirects=True,
+        event_hooks={"request": [_only_parliament]},
     )
 
 
-def fetch_bytes(url: str) -> bytes:
-    with http_client() as client:
-        response = client.get(url)
+def _read_capped(response: httpx.Response, limit: int) -> Iterator[bytes]:
+    received = 0
+    for chunk in response.iter_bytes():
+        received += len(chunk)
+        if received > limit:
+            raise ValueError(f"{response.url} is larger than {limit // 1_000_000} MB; not downloaded")
+        yield chunk
+
+
+def fetch_bytes(url: str, limit: int = MAX_DOCUMENT_BYTES) -> bytes:
+    with http_client() as client, client.stream("GET", url) as response:
         response.raise_for_status()
-        return response.content
+        return b"".join(_read_capped(response, limit))
 
 
 def fetch_text(url: str) -> str:
@@ -86,7 +107,7 @@ def download_to(url: str, destination: Path, validate: Callable[[Path], None] | 
         with http_client() as client, client.stream("GET", url) as response:
             response.raise_for_status()
             with open(temporary, "wb") as handle:
-                for chunk in response.iter_bytes():
+                for chunk in _read_capped(response, MAX_DATASET_BYTES):
                     handle.write(chunk)
         if validate is not None:
             validate(temporary)
