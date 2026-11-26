@@ -103,3 +103,21 @@ def test_failed_scheduled_refresh_waits_before_trying_again(cache, monkeypatch):
     store.ensure_database("XVII")
     store.ensure_database("XVII")
     assert attempts == ["XVII"]
+
+
+def test_repeated_speech_records_are_stored_once(tmp_path):
+    speaker = {
+        "deputadosOradores": [{"GP": "CH", "idCadastro": "6535", "nome": "André Ventura"}],
+        "linkVideo": [{"link": "https://av.parlamento.pt/videos/Plenary/17/1/9/5"}],
+        "publicacao": [{"URLDiario": "https://debates.parlamento.pt/catalogo/r3/dar/01/17/01/009/2025-07-05/6?pgs=6-8&org=PLC", "pubTipo": "DAR I série"}],
+    }
+    initiative = {
+        "IniId": "1", "IniLeg": "XVII", "IniTitulo": "Teste",
+        "IniEventos": [{"Fase": "Discussão generalidade", "DataFase": "2025-07-04",
+                        "Intervencoesdebates": [{"dataReuniaoPlenaria": "2025-07-04", "oradores": [speaker, speaker]}]}],
+    }
+    json_path = tmp_path / "IniciativasXVII.json"
+    json_path.write_text(json.dumps([initiative]), encoding="utf-8")
+    db_path = tmp_path / "IniciativasXVII.sqlite"
+    store.build_database("XVII", json_path, db_path)
+    assert _counts(db_path)["speeches"] == 1

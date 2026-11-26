@@ -23,7 +23,7 @@ from .parsing import (
 
 DATASET_MAX_AGE_SECONDS = 24 * 3600
 RETRY_AFTER_FAILURE_SECONDS = 3600
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
@@ -189,8 +189,11 @@ def build_database(legislature: str, json_path: Path, db_path: Path) -> None:
                     json.dumps(initiative, ensure_ascii=False),
                 ),
             )
+            seen_speeches: set[tuple] = set()
             for event in events:
-                connection.executemany("INSERT INTO speeches VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", _speeches(initiative_id, event))
+                # The open data repeats some speeches word for word; keep one row for each.
+                speeches = [row for row in _speeches(initiative_id, event) if not (row in seen_speeches or seen_speeches.add(row))]
+                connection.executemany("INSERT INTO speeches VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", speeches)
                 for body, vote in _votes(initiative_id, event):
                     vote_id = clean_text(vote.get("id"))
                     positions = parse_vote_detail(vote.get("detalhe"), vote.get("ausencias"))
