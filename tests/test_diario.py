@@ -243,6 +243,8 @@ OTHER_OPENINGS = {
     "041": "O Sr. Presidente: — Srs. Deputados, como só nos falta fazer a votação do parecer, creio que é melhor fazer, "
            "desde já, a declaração de voto oral, pelo que dou a palavra à Sr.ª Deputada Paula Santos.",
     "commas": "O Sr. Presidente: — Passamos agora, Sr.as e Srs. Deputados, às declarações de voto orais.",
+    "024": "O Sr. Presidente: — Concluídas as votações regimentais, dou agora a palavra à Sr.ª Deputada Andreia "
+           "Galvão, para proferir a sua declaração de voto. Tem 2 minutos para o efeito. Faça favor.",
     # Synthetic: only the floor being given marks the opening.
     "floor-only": "O Sr. Presidente: — Segue-se a declaração de voto oral do PS. Tem a palavra o Sr. Deputado Hugo Costa.",
 }
@@ -269,4 +271,15 @@ def test_chair_deferring_statements_does_not_open_them():
         "O Sr. Presidente: — Fica registado. No final, procederemos às declarações de voto orais.\n"
         "Submetido à votação, foi aprovado.\n"
     )
+    assert vote_statement_sections(text)["oral"] is None
+
+
+@pytest.mark.parametrize("chair_line", [
+    # Real text from 1/077: the chair defers the statements to vote first.
+    "O Sr. Presidente: — Antes de passarmos às declarações de voto orais, vamos só fazer a votação do parecer.",
+    # A written statement is handed in, not delivered in the chamber.
+    "O Sr. Presidente: — Tem a palavra o Sr. Deputado Hugo Soares sobre a declaração de voto escrita do PSD.",
+])
+def test_chair_lines_that_do_not_open_oral_statements(chair_line):
+    text = f"Eram 15 horas.\n{chair_line}\nSubmetido à votação, foi aprovado.\n"
     assert vote_statement_sections(text)["oral"] is None

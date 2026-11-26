@@ -351,8 +351,13 @@ CHAIR_OPENS_BEFORE = re.compile(
     r"passamos|passar|dar\s+in[íi]cio|come[çc]ar|para\s+(as|a|uma)\b|para\s+fazer|primeira|desde\s+j[áa]|temos\s+agora",
     re.IGNORECASE,
 )
-CHAIR_GIVES_FLOOR = re.compile(r"\b(tem|dou)\s+a\s+palavra|tem\s+in[íi]cio", re.IGNORECASE)
-CHAIR_DEFERS = re.compile(r"no\s+final|procederemos|ter[ãa]o\s+direito|inscri[çc]|fica\s+registad|anunci", re.IGNORECASE)
+CHAIR_GIVES_FLOOR = re.compile(
+    r"\b(tem|dou)\s+(?:agora\s+|ent[ãa]o\s+|j[áa]\s+)?a\s+palavra|tem\s+in[íi]cio", re.IGNORECASE
+)
+CHAIR_DEFERS = re.compile(
+    r"no\s+final|procederemos|ter[ãa]o\s+direito|inscri[çc]|fica\s+registad|anunci|antes\s+de", re.IGNORECASE
+)
+WRITTEN_WORD = re.compile(r"escrit", re.IGNORECASE)
 # Sentence ends, not counting the abbreviations "Sr.", "Srs.", "Sr.as" and "n.º".
 SENTENCE_END = re.compile(r"(?<!\bSr)(?<!\bSrs)(?<!\bn)[.!?]\s")
 # Voting resumes at a vote's stage direction ("Submetido à votação, foi aprovado.") or when the chair speaks of
@@ -382,11 +387,17 @@ def _sentence_start(issue_text: str, turn_end: int, position: int) -> int:
 
 
 def _chair_opens(issue_text: str, mention: re.Match, sentence_start: int, next_turn: int) -> bool:
-    sentence = issue_text[sentence_start : mention.start()]
+    before = issue_text[sentence_start : mention.start()]
     after = issue_text[mention.end() : min(next_turn, mention.end() + 300)]
-    if CHAIR_DEFERS.search(sentence):
+    if CHAIR_DEFERS.search(before):
         return False
-    return bool(CHAIR_OPENS_BEFORE.search(sentence) or CHAIR_GIVES_FLOOR.search(after))
+    if ORAL_STATEMENTS.match(issue_text, mention.start()):
+        return bool(CHAIR_OPENS_BEFORE.search(before) or CHAIR_GIVES_FLOOR.search(after))
+    # Without the word "oral" ("dou agora a palavra à Sr.ª Deputada Andreia Galvão, para proferir a sua
+    # declaração de voto"), only giving the floor in the same sentence opens a statement; written ones never do.
+    sentence_end = SENTENCE_END.search(after)
+    sentence = before + mention.group(0) + (after[: sentence_end.start()] if sentence_end else after)
+    return bool(CHAIR_GIVES_FLOOR.search(sentence)) and not WRITTEN_WORD.search(sentence)
 
 
 def _voting_resumes(issue_text: str, start: int, limit: int) -> int:
@@ -410,7 +421,7 @@ def oral_statement_segments(issue_text: str, start: int, limit: int) -> list[tup
     resumes, or at `limit` (the written-statements section or the end of the text). Overlapping parts merge.
     """
     segments: list[tuple[int, int]] = []
-    for mention in ORAL_STATEMENTS.finditer(issue_text, start, limit):
+    for mention in ANY_STATEMENT_MENTION.finditer(issue_text, start, limit):
         turn = _turn_containing(issue_text, mention.start())
         if turn is None or "Presidente" not in turn[2]:
             continue
