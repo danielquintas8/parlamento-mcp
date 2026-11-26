@@ -285,6 +285,8 @@ def list_votes(
     legislature = _legislature(legislature)
     if position and position not in ("in_favour", "against", "abstention", "absent"):
         raise ValueError("position must be in_favour, against, abstention or absent")
+    if position and not party:
+        raise ValueError("position filters how a party voted, so it needs party as well (e.g. party='PS')")
     clauses, parameters = [], []
     join = "JOIN initiatives ON initiatives.id = votes.initiative_id"
     fts = _fts_query(query)

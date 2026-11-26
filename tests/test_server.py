@@ -1,3 +1,6 @@
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
 from parlamento_mcp import server
 
 NATIONALITY_LAW = "315160"
@@ -10,3 +13,13 @@ def test_debate_speakers_come_with_the_first_window_only(cache):
     assert first["speakers_omitted"] == first["speakers_total"] - 5
     later = server.get_debate(NATIONALITY_LAW, include_text=False, offset=30000)
     assert "speakers" not in later
+
+
+def test_position_without_party_is_rejected(cache):
+    with pytest.raises(ToolError, match="needs party"):
+        server.list_votes(position="against")
+
+
+def test_party_and_position_filter(cache):
+    against = server.list_votes(party="PS", position="against", limit=50)["results"]
+    assert against and all(any(entry.endswith("PS") for entry in vote["positions"]["against"]) for vote in against)
