@@ -96,6 +96,13 @@ def test_pdf_line_breaks_inside_headings_still_match():
     assert vote_statement_sections(text)["written"].endswith("Texto da declaração.")
 
 
+def test_singular_written_heading_matches():
+    # Real heading from 1/110, where only one statement was handed in.
+    text = ("Eram 17 horas e 51 minutos.\n———\nDeclaração de voto enviada à Mesa para publicação\n"
+            "Relativa ao Projeto de Lei n.º 513/XVII/1.ª:\nO Livre partilha a preocupação de fundo.\nPresenças e faltas")
+    assert vote_statement_sections(text)["written"].endswith("O Livre partilha a preocupação de fundo.")
+
+
 def test_no_statements_gives_none():
     sections = vote_statement_sections("Eram 15 horas.\nO Sr. Presidente: — Está encerrada a sessão.")
     assert sections == {"oral": None, "oral_parts": 0, "written": None, "mentions_of_vote_statements": 0}

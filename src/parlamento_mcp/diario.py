@@ -333,7 +333,10 @@ def _flexible(phrase: str) -> str:
     return r"\s+".join(pieces)
 
 
-WRITTEN_STATEMENTS = re.compile(_flexible("declarações de voto enviadas à Mesa"), re.IGNORECASE)
+# The heading is singular when only one statement was handed in ("Declaração de voto enviada à Mesa", 1/110).
+WRITTEN_STATEMENTS = re.compile(
+    _flexible("declarações de voto enviadas à Mesa") + "|" + _flexible("declaração de voto enviada à Mesa"), re.IGNORECASE
+)
 ORAL_STATEMENTS = re.compile(_flexible("declarações de voto orais") + "|" + _flexible("declaração de voto oral"), re.IGNORECASE)
 STATEMENTS_END = re.compile(r"Presen[çc]as\s+e\s+faltas|A\s+DIVIS[ÃA]O\s+DE\s+REDA[ÇC][ÃA]O", re.IGNORECASE)
 ANY_STATEMENT_MENTION = re.compile(_flexible("declaração de voto") + "|" + _flexible("declarações de voto"), re.IGNORECASE)
