@@ -111,7 +111,9 @@ def _vote_record(row: sqlite3.Row) -> dict[str, Any]:
         "published_detail": row["detail"],
     }
     named_voters = any(positions.get(name) for name in ("in_favour", "against", "abstention"))
-    if row["unanimous"] and not named_voters:
+    # Only the plenary seats every group. A committee or the Comissão Permanente may leave a small group out,
+    # so a unanimous vote there says nothing about a group that is not named.
+    if row["unanimous"] and not named_voters and row["body"] == "plenary":
         side = "in favour" if (row["result"] or "").startswith("Aprovad") else "against"
         record["unanimous_note"] = (
             f"unanimous with no voters named: every group not listed as absent voted {side}"
@@ -303,8 +305,8 @@ def list_votes(
     """Votes with each party's position, newest first.
 
     party + position filter by how a party voted: position is 'in_favour', 'against', 'abstention' or 'absent'
-    (party alone matches any position). A unanimous vote with no voters named counts for every group
-    not listed as absent.
+    (party alone matches any position). A unanimous plenary vote with no voters named counts for every group
+    not listed as absent; a unanimous committee vote counts only for the groups it names.
     result: 'Aprovado' / 'Rejeitado'. phase matches the published phase,
     e.g. 'Generalidade', 'Final Global', 'Especialidade'. body: 'plenary', 'committee' or 'any' ('any' also
     returns the few votes of the Comissão Permanente, which sits when the plenary does not).
@@ -345,7 +347,7 @@ def list_votes(
         )
         party_rows = f"SELECT 1 FROM vote_positions WHERE {same_vote} AND UPPER(vote_positions.party) = UPPER(?)"
         no_named_voters = (
-            f"votes.unanimous = 1 AND NOT EXISTS (SELECT 1 FROM vote_positions WHERE {same_vote} "
+            f"votes.unanimous = 1 AND votes.body = 'plenary' AND NOT EXISTS (SELECT 1 FROM vote_positions WHERE {same_vote} "
             "AND vote_positions.position != 'absent')"
         )
         unanimous_position = "CASE WHEN votes.result LIKE 'Aprovad%' THEN 'in_favour' ELSE 'against' END"

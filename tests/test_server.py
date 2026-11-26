@@ -71,8 +71,12 @@ def test_unanimous_votes_without_detail_count_for_every_party(tmp_path, monkeypa
         {"id": "4", "data": "2026-01-13", "resultado": "Aprovado", "unanime": "unanime",
          "detalhe": "A Favor: <I>PSD</I>, <I> PS</I><BR>Ausência: <I>PCP</I>", "tipoReuniao": "RP"},
     ]
+    # A unanimous committee vote with no voters named: the small groups may not sit on the committee.
+    committee = {"Nome": "Comissão de Saúde", "Votacao": [
+        {"id": "5", "data": "2026-01-14", "resultado": "Aprovado", "unanime": "unanime", "detalhe": None}]}
     initiative = {"IniId": "9", "IniLeg": "XVII", "IniTitulo": "Teste", "IniDescTipo": "Projeto de Lei",
-                  "IniEventos": [{"Fase": "Votação na generalidade", "DataFase": "2026-01-10", "Votacao": votes}]}
+                  "IniEventos": [{"Fase": "Votação na generalidade", "DataFase": "2026-01-10", "Votacao": votes,
+                                  "Comissao": [committee]}]}
     dataset = store.dataset_path("XVII")
     dataset.parent.mkdir(parents=True, exist_ok=True)
     dataset.write_text(json.dumps([initiative]), encoding="utf-8")
@@ -87,6 +91,8 @@ def test_unanimous_votes_without_detail_count_for_every_party(tmp_path, monkeypa
     assert ids(party="PCP") == ["1", "2", "4"]  # in favour in 1 and 2, absent in 4
     assert "unanimous_note" in server.get_vote("1")
     assert "unanimous_note" not in server.get_vote("4")
+    assert ids(party="JPP", body="committee") == []
+    assert "unanimous_note" not in server.get_vote("5")
     with pytest.raises(ToolError, match="unknown party"):
         server.list_votes(party="XYZ")
 
