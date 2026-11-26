@@ -142,7 +142,8 @@ def search_initiatives(
     """Find initiatives (bills, resolutions, motions, votos...) by words in the title, type, author and entry date.
 
     initiative_type matches the published type, e.g. 'Projeto de Lei', 'Proposta de Lei', 'Projeto de Resolução'.
-    author matches a party ('PS'), a deputy name or 'Governo'. Newest first.
+    author matches a party code exactly ('PS' does not match 'PSD'), a deputy's name or part of it, or
+    'Governo'. Newest first.
     """
     legislature = _legislature(legislature)
     clauses, parameters = [], []
@@ -155,8 +156,14 @@ def search_initiatives(
         clauses.append("(initiatives.type LIKE ? OR initiatives.type_code = ?)")
         parameters += [f"%{initiative_type}%", initiative_type]
     if author:
-        clauses.append("initiatives.authors LIKE ?")
-        parameters.append(f"%{author}%")
+        # 'PS' must not match 'PSD': compare whole author entries ('PS', 'Ana Silva (PS)'), and allow a
+        # substring only for names of four letters or more ('Ventura').
+        author = author.strip()
+        clauses.append(
+            "EXISTS (SELECT 1 FROM json_each(initiatives.authors) AS entry WHERE UPPER(entry.value) = UPPER(?) "
+            "OR UPPER(entry.value) LIKE UPPER(?) OR (? AND UPPER(entry.value) LIKE UPPER(?)))"
+        )
+        parameters += [author, f"%({author})", 1 if len(author) >= 4 else 0, f"%{author}%"]
     if _date(date_from, "date_from"):
         clauses.append("initiatives.entry_date >= ?")
         parameters.append(date_from)

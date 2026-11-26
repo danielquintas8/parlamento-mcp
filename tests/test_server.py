@@ -82,3 +82,32 @@ def test_unanimous_votes_without_detail_count_for_every_party(tmp_path, monkeypa
     assert ids(party="JPP", position="absent") == ["2"]
     assert ids(party="PSD", position="against") == ["3"]
     assert "unanimous_note" in server.get_vote("1")
+
+
+def test_author_filter_matches_whole_party_codes(tmp_path, monkeypatch):
+    import json
+
+    from parlamento_mcp import store
+
+    monkeypatch.setenv("PARLAMENTO_MCP_CACHE", str(tmp_path))
+
+    def initiative(initiative_id, groups, deputies=()):
+        return {"IniId": initiative_id, "IniLeg": "XVII", "IniTitulo": f"Iniciativa {initiative_id}",
+                "IniAutorGruposParlamentares": [{"GP": group} for group in groups],
+                "IniAutorDeputados": [{"GP": party, "nome": name} for name, party in deputies],
+                "IniEventos": [{"Fase": "Entrada", "DataFase": f"2026-01-{initiative_id.zfill(2)}"}]}
+
+    dataset = store.dataset_path("XVII")
+    dataset.parent.mkdir(parents=True, exist_ok=True)
+    dataset.write_text(json.dumps([
+        initiative("1", ["PS"]), initiative("2", ["PSD"]), initiative("3", [], [("André Ventura", "CH")]),
+        initiative("4", [], [("Ana Silva", "PS")]),
+    ]), encoding="utf-8")
+
+    def ids(author):
+        return sorted(found["initiative_id"] for found in server.search_initiatives(author=author)["results"])
+
+    assert ids("PS") == ["1", "4"]
+    assert ids("psd") == ["2"]
+    assert ids("Ventura") == ["3"]
+    assert ids("CH") == ["3"]
