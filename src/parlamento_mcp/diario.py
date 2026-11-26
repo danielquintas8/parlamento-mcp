@@ -375,7 +375,7 @@ CHAIR_GIVES_FLOOR = re.compile(
 )
 # A general offer gives nobody the floor: in 2/007 the chair says, during the votes, "se quiserem apresentar
 # declarações de voto, pedem a palavra e eu dou a palavra para esse efeito".
-CHAIR_OFFERS = re.compile(r"\bse\s+quise(?:r|rem)\b|para\s+esse\s+efeito", re.IGNORECASE)
+CHAIR_OFFERS = re.compile(r"\bse\s+quise(?:r|rem)\b", re.IGNORECASE)
 CHAIR_DEFERS = re.compile(
     r"no\s+final|procederemos|ter[ãa]o\s+direito|inscri[çc]|fica\s+registad|anunci|antes\s+de", re.IGNORECASE
 )

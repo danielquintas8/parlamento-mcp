@@ -263,6 +263,9 @@ OTHER_OPENINGS = {
     "086": "O Sr. Presidente: — Sendo assim, dou a palavra ao Livre para fazer a declaração de voto que anunciou.",
     # Synthetic: the floor is given with an aside between commas.
     "aside": "O Sr. Presidente: — Tem a palavra, para uma declaração de voto, o Sr. Deputado Hugo Costa.",
+    # Synthetic, with an idiom that appears in 1/097, 1/101, 1/107, 2/006 and 2/007.
+    "esse-efeito": "O Sr. Presidente: — Temos uma declaração de voto oral do PCP e, para esse efeito, tem a palavra a "
+                   "Sr.ª Deputada Paula Santos.",
 }
 
 
