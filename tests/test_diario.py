@@ -358,3 +358,16 @@ def test_session_missing_from_the_listing_is_reported_once_as_not_listed(monkeyp
         with pytest.raises(diario.SessionNotListed):
             diario.listing_for("XVII", 3)
     assert len(requests) == 1
+
+
+def test_only_a_missing_session_option_counts_as_not_listed():
+    from parlamento_mcp import ar_site, diario
+
+    with pytest.raises(diario.SessionNotListed):
+        diario._choose(None, LISTING_HTML, "ddlSessaoLegislativa", "3.ª Sessão")
+    # A missing legislature, or a page without the session dropdown (an error page, say), is a failure to read.
+    for page, dropdown, label in [(LISTING_HTML, "ddlLegislatura", "XVIII Legislatura"),
+                                  ("<html>Erro</html>", "ddlSessaoLegislativa", "3.ª Sessão")]:
+        with pytest.raises(ar_site.NotPublished) as raised:
+            diario._choose(None, page, dropdown, label)
+        assert not isinstance(raised.value, diario.SessionNotListed)
