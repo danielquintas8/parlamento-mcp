@@ -1,0 +1,270 @@
+"""Download the official initiatives dataset for a legislature and index it in SQLite."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+
+from . import ar_site
+from .parsing import (
+    as_list,
+    authors_of,
+    clean_text,
+    diario_ref_from_url,
+    pages_from_diario_url,
+    parse_vote_detail,
+    party_of,
+    POSITIONS,
+)
+
+DATASET_MAX_AGE_SECONDS = 24 * 3600
+SCHEMA_VERSION = 1
+
+SCHEMA = """
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE initiatives (
+    id TEXT PRIMARY KEY,
+    legislature TEXT,
+    session TEXT,
+    number TEXT,
+    type_code TEXT,
+    type TEXT,
+    title TEXT,
+    authors TEXT,
+    entry_date TEXT,
+    last_phase TEXT,
+    last_phase_date TEXT,
+    text_url TEXT,
+    raw TEXT
+);
+CREATE VIRTUAL TABLE initiatives_fts USING fts5(
+    title, content='initiatives', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2'
+);
+CREATE TABLE votes (
+    vote_id TEXT,
+    initiative_id TEXT,
+    date TEXT,
+    phase TEXT,
+    description TEXT,
+    result TEXT,
+    unanimous INTEGER,
+    body TEXT,
+    meeting TEXT,
+    detail TEXT,
+    positions TEXT,
+    diario_urls TEXT,
+    PRIMARY KEY (vote_id, initiative_id, body)
+);
+CREATE INDEX votes_by_date ON votes(date);
+CREATE INDEX votes_by_initiative ON votes(initiative_id);
+CREATE TABLE vote_positions (vote_id TEXT, initiative_id TEXT, body TEXT, entry TEXT, party TEXT, position TEXT);
+CREATE INDEX vote_positions_by_party ON vote_positions(party, position);
+CREATE TABLE speeches (
+    initiative_id TEXT,
+    sitting_date TEXT,
+    phase TEXT,
+    speaker TEXT,
+    party TEXT,
+    government_role TEXT,
+    video_url TEXT,
+    diario_url TEXT,
+    diario_session INTEGER,
+    diario_number TEXT,
+    first_page INTEGER,
+    last_page INTEGER
+);
+CREATE INDEX speeches_by_initiative ON speeches(initiative_id);
+CREATE TABLE sitting_issues (
+    legislature TEXT,
+    sitting_date TEXT,
+    session INTEGER,
+    number TEXT,
+    issue_date TEXT,
+    PRIMARY KEY (legislature, sitting_date, session, number)
+);
+"""
+
+_build_lock = threading.Lock()
+
+
+def dataset_path(legislature: str) -> Path:
+    return ar_site.cache_dir() / "initiatives" / f"Iniciativas{legislature}.json"
+
+
+def database_path(legislature: str) -> Path:
+    return ar_site.cache_dir() / "initiatives" / f"Iniciativas{legislature}.sqlite"
+
+
+def download_dataset(legislature: str) -> Path:
+    """Find this legislature's JSON file in the open-data folders and download it."""
+    _, links = ar_site.follow_folders(ar_site.INITIATIVES_DATASET_PAGE, [f"{legislature} Legislatura"])
+    file_label = f"Iniciativas{legislature}_json.txt"
+    link = ar_site.find_link(links, file_label)
+    if link is None:
+        raise ar_site.NotPublished(f"{file_label} not listed in the {legislature} initiatives folder")
+    return ar_site.download_to(link.url, dataset_path(legislature))
+
+
+def _speeches(initiative_id: str, event: dict[str, Any]) -> Iterator[tuple]:
+    phase = clean_text(event.get("Fase"))
+    for debate in as_list(event.get("Intervencoesdebates")):
+        sitting_date = clean_text(debate.get("dataReuniaoPlenaria"))
+        for speaker in as_list(debate.get("oradores")):
+            video_url = next((clean_text(video.get("link")) for video in as_list(speaker.get("linkVideo")) if video.get("link")), None)
+            publications = [
+                publication for publication in as_list(speaker.get("publicacao"))
+                if publication.get("URLDiario") and clean_text(publication.get("pubTipo")).casefold() == "dar i série"
+            ] or [None]
+            people: list[tuple[str, str | None, str | None]] = []
+            for deputy in as_list(speaker.get("deputadosOradores")):
+                if deputy.get("nome"):
+                    people.append((clean_text(deputy["nome"]), clean_text(deputy.get("GP")) or None, None))
+            member = speaker.get("membrosGoverno") or {}
+            if isinstance(member, dict) and member.get("nome"):
+                people.append((clean_text(member["nome"]), None, clean_text(member.get("cargo")) or None))
+            guest = speaker.get("convidados") or {}
+            if isinstance(guest, dict) and guest.get("nome"):
+                people.append((clean_text(guest["nome"]), None, clean_text(guest.get("cargo")) or None))
+            for name, party, role in people:
+                for publication in publications:
+                    url = publication.get("URLDiario") if publication else None
+                    pages = pages_from_diario_url(url) or (None, None)
+                    reference = diario_ref_from_url(url) or {}
+                    yield (
+                        initiative_id, sitting_date, phase, name, party, role, video_url, url,
+                        reference.get("session"), reference.get("number"), pages[0], pages[1],
+                    )
+
+
+def _votes(initiative_id: str, event: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+    for vote in as_list(event.get("Votacao")):
+        yield "plenary" if clean_text(vote.get("tipoReuniao")) == "RP" else clean_text(vote.get("tipoReuniao")) or "plenary", vote
+    for committee in as_list(event.get("Comissao")):
+        name = clean_text(committee.get("Nome"))
+        for vote in as_list(committee.get("Votacao")):
+            yield f"committee: {name}", vote
+
+
+def build_database(legislature: str, json_path: Path, db_path: Path) -> None:
+    initiatives = json.loads(json_path.read_text(encoding="utf-8-sig"))
+    temporary = db_path.with_suffix(".building")
+    temporary.unlink(missing_ok=True)
+    connection = sqlite3.connect(temporary)
+    try:
+        connection.executescript(SCHEMA)
+        for initiative in initiatives:
+            initiative_id = clean_text(initiative.get("IniId"))
+            events = as_list(initiative.get("IniEventos"))
+            entry = next((event for event in events if clean_text(event.get("Fase")) == "Entrada"), events[0] if events else {})
+            last = max(events, key=lambda event: clean_text(event.get("DataFase")), default={})
+            connection.execute(
+                "INSERT OR REPLACE INTO initiatives VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    initiative_id,
+                    clean_text(initiative.get("IniLeg")) or legislature,
+                    clean_text(initiative.get("IniSel")),
+                    clean_text(initiative.get("IniNr")),
+                    clean_text(initiative.get("IniTipo")),
+                    clean_text(initiative.get("IniDescTipo")),
+                    clean_text(initiative.get("IniTitulo")),
+                    json.dumps(authors_of(initiative), ensure_ascii=False),
+                    clean_text(entry.get("DataFase")) or None,
+                    clean_text(last.get("Fase")) or None,
+                    clean_text(last.get("DataFase")) or None,
+                    clean_text(initiative.get("IniLinkTexto")) or None,
+                    json.dumps(initiative, ensure_ascii=False),
+                ),
+            )
+            for event in events:
+                connection.executemany("INSERT INTO speeches VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", _speeches(initiative_id, event))
+                for body, vote in _votes(initiative_id, event):
+                    vote_id = clean_text(vote.get("id"))
+                    positions = parse_vote_detail(vote.get("detalhe"), vote.get("ausencias"))
+                    diario_urls = [p["URLDiario"] for p in as_list(vote.get("publicacao")) if p.get("URLDiario")]
+                    connection.execute(
+                        "INSERT OR REPLACE INTO votes VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (
+                            vote_id, initiative_id, clean_text(vote.get("data")) or None, clean_text(event.get("Fase")),
+                            clean_text(vote.get("descricao")) or None, clean_text(vote.get("resultado")) or None,
+                            1 if clean_text(vote.get("unanime")).casefold() == "unanime" else 0, body,
+                            clean_text(vote.get("reuniao")) or None, vote.get("detalhe") or None,
+                            json.dumps(positions, ensure_ascii=False), json.dumps(diario_urls),
+                        ),
+                    )
+                    connection.execute(
+                        "DELETE FROM vote_positions WHERE vote_id=? AND initiative_id=? AND body=?", (vote_id, initiative_id, body)
+                    )
+                    connection.executemany(
+                        "INSERT INTO vote_positions VALUES (?,?,?,?,?,?)",
+                        [
+                            (vote_id, initiative_id, body, entry_text, party_of(entry_text), position)
+                            for position in POSITIONS
+                            for entry_text in positions[position]
+                        ],
+                    )
+        connection.execute("INSERT INTO initiatives_fts(initiatives_fts) VALUES ('rebuild')")
+        connection.execute(
+            """INSERT OR IGNORE INTO sitting_issues
+               SELECT ?, sitting_date, diario_session, diario_number, NULL FROM speeches
+               WHERE sitting_date != '' AND diario_session IS NOT NULL AND diario_number IS NOT NULL""",
+            (legislature,),
+        )
+        for url, sitting_date in connection.execute(
+            "SELECT diario_url, sitting_date FROM speeches WHERE diario_url IS NOT NULL GROUP BY diario_session, diario_number"
+        ).fetchall():
+            reference = diario_ref_from_url(url)
+            if reference:
+                connection.execute(
+                    "UPDATE sitting_issues SET issue_date=? WHERE legislature=? AND session=? AND number=?",
+                    (reference["issue_date"], legislature, reference["session"], reference["number"]),
+                )
+        connection.executemany(
+            "INSERT OR REPLACE INTO meta VALUES (?,?)",
+            [("schema_version", str(SCHEMA_VERSION)), ("legislature", legislature), ("source_mtime", str(json_path.stat().st_mtime))],
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    temporary.replace(db_path)
+
+
+def _schema_is_current(db_path: Path) -> bool:
+    try:
+        with sqlite3.connect(db_path) as connection:
+            row = connection.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        return row is not None and row[0] == str(SCHEMA_VERSION)
+    except sqlite3.Error:
+        return False
+
+
+def ensure_database(legislature: str, force_refresh: bool = False) -> Path:
+    """Return a current SQLite index for the legislature, downloading and rebuilding when older than a day."""
+    with _build_lock:
+        json_path = dataset_path(legislature)
+        db_path = database_path(legislature)
+        downloaded = False
+        if force_refresh or not ar_site.is_fresh(json_path, DATASET_MAX_AGE_SECONDS):
+            try:
+                download_dataset(legislature)
+                downloaded = True
+            except Exception:
+                if not json_path.exists():
+                    raise
+        if downloaded or not db_path.exists() or not _schema_is_current(db_path):
+            build_database(legislature, json_path, db_path)
+        return db_path
+
+
+@contextmanager
+def connect(legislature: str) -> Iterator[sqlite3.Connection]:
+    """A read connection to the legislature's index, closed on exit."""
+    connection = sqlite3.connect(ensure_database(legislature))
+    connection.row_factory = sqlite3.Row
+    try:
+        yield connection
+    finally:
+        connection.close()
