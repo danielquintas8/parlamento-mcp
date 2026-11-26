@@ -266,6 +266,9 @@ OTHER_OPENINGS = {
     # Synthetic, with an idiom that appears in 1/097, 1/101, 1/107, 2/006 and 2/007.
     "esse-efeito": "O Sr. Presidente: — Temos uma declaração de voto oral do PCP e, para esse efeito, tem a palavra a "
                    "Sr.ª Deputada Paula Santos.",
+    # Synthetic: an offer to one named deputy still gives the floor.
+    "named-offer": "O Sr. Presidente: — Sr. Deputado Hugo Costa, se quiser fazer agora a sua declaração de voto oral, "
+                   "tem a palavra.",
 }
 
 

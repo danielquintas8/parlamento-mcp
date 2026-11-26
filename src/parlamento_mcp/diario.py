@@ -373,9 +373,9 @@ CHAIR_OPENS_BEFORE = re.compile(
 CHAIR_GIVES_FLOOR = re.compile(
     r"\b(tem|dou)\s+(?:agora\s+|ent[ãa]o\s+|j[áa]\s+)?a\s+palavra|tem\s+in[íi]cio", re.IGNORECASE
 )
-# A general offer gives nobody the floor: in 2/007 the chair says, during the votes, "se quiserem apresentar
-# declarações de voto, pedem a palavra e eu dou a palavra para esse efeito".
-CHAIR_OFFERS = re.compile(r"\bse\s+quise(?:r|rem)\b", re.IGNORECASE)
+# A general offer to all deputies (plural "se quiserem") gives nobody the floor: in 2/007 the chair says, during
+# the votes, "se quiserem apresentar declarações de voto, pedem a palavra e eu dou a palavra para esse efeito".
+CHAIR_OFFERS = re.compile(r"\bse\s+quiserem\b", re.IGNORECASE)
 CHAIR_DEFERS = re.compile(
     r"no\s+final|procederemos|ter[ãa]o\s+direito|inscri[çc]|fica\s+registad|anunci|antes\s+de", re.IGNORECASE
 )
