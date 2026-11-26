@@ -1,23 +1,8 @@
 import multiprocessing
-import shutil
 import sqlite3
 import time
-from pathlib import Path
-
-import pytest
 
 from parlamento_mcp import ar_site, store
-
-SAMPLE = Path(__file__).parent / "fixtures" / "initiatives_xvii_sample.json"
-
-
-@pytest.fixture
-def cache(tmp_path, monkeypatch):
-    monkeypatch.setenv("PARLAMENTO_MCP_CACHE", str(tmp_path))
-    destination = tmp_path / "initiatives" / "IniciativasXVII.json"
-    destination.parent.mkdir(parents=True)
-    shutil.copy(SAMPLE, destination)
-    return tmp_path
 
 
 def _counts(db_path):

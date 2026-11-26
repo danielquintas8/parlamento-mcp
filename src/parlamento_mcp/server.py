@@ -415,9 +415,13 @@ def get_debate(
     include_text: bool = True,
     max_chars: int = DEFAULT_MAX_CHARS,
     offset: int = 0,
+    max_speakers: int = 100,
 ) -> dict[str, Any]:
     """The plenary debate of an initiative: who spoke (party, government role, video) and the official
-    Diário text of the pages where they spoke. Optionally restrict to one sitting_date (YYYY-MM-DD)."""
+    Diário text of the pages where they spoke. Optionally restrict to one sitting_date (YYYY-MM-DD).
+
+    The speaker list comes only with the first window (offset 0) and holds at most max_speakers entries;
+    long debates such as the State Budget have hundreds, so filter by sitting_date to see them all."""
     legislature = _legislature(legislature)
     sitting_date = _date(sitting_date, "sitting_date")
     with store.connect(legislature) as connection:
@@ -429,24 +433,26 @@ def get_debate(
         speeches = connection.execute(query + " ORDER BY sitting_date, first_page", parameters).fetchall()
     if not speeches:
         return {"initiative_id": initiative_id, "speakers": [], "note": "no plenary debate recorded for this initiative"}
-    speakers = [
-        {
-            "sitting_date": speech["sitting_date"],
-            "phase": speech["phase"],
-            "speaker": speech["speaker"],
-            "party": speech["party"],
-            "government_role": speech["government_role"],
-            "video_url": speech["video_url"],
-            "diario_pages": (
-                f"I série {speech['diario_session']}.ª sessão n.º {speech['diario_number']}, "
-                f"págs. {speech['first_page']}-{speech['last_page']}"
-                if speech["diario_number"] else None
-            ),
-            "diario_url": speech["diario_url"],
-        }
-        for speech in speeches
-    ]
-    output: dict[str, Any] = {"initiative_id": initiative_id, "speakers": speakers}
+    output: dict[str, Any] = {"initiative_id": initiative_id, "speakers_total": len(speeches)}
+    if offset <= 0:
+        shown = speeches[: _limit(max_speakers, 1000)]
+        output["speakers"] = [
+            {
+                "sitting_date": speech["sitting_date"],
+                "phase": speech["phase"],
+                "speaker": speech["speaker"],
+                "party": speech["party"],
+                "government_role": speech["government_role"],
+                "video_url": speech["video_url"],
+                "diario_pages": (
+                    f"{speech['diario_session']}.ª sessão n.º {speech['diario_number']}, "
+                    f"págs. {speech['first_page']}-{speech['last_page']}"
+                    if speech["diario_number"] else None
+                ),
+            }
+            for speech in shown
+        ]
+        output["speakers_omitted"] = len(speeches) - len(shown)
     if not include_text:
         return output
     ranges: dict[tuple[int, str], list[int]] = {}
