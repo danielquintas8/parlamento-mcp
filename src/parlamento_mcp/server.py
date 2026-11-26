@@ -508,7 +508,9 @@ def get_debate(
     """The plenary debate of an initiative: who spoke (party, government role, video) and the official
     Diário text of the pages where they spoke. Optionally restrict to one sitting_date (YYYY-MM-DD).
 
-    The speaker list comes only with the first window (offset 0) and holds at most max_speakers entries;
+    Sittings that debated the initiative but whose speakers the open data does not list yet come under
+    sittings_without_speaker_list, with the Diário issue that holds the whole sitting.
+    The speaker list and that list come only with the first window (offset 0); the speaker list holds at most max_speakers entries;
     long debates such as the State Budget have hundreds, so filter by sitting_date to see them all."""
     legislature = _legislature(legislature)
     sitting_date = _date(sitting_date, "sitting_date")
@@ -530,7 +532,8 @@ def get_debate(
     if not speeches and not unlisted:
         return {"initiative_id": initiative_id, "speakers": [], "note": "no plenary debate recorded for this initiative"}
     output: dict[str, Any] = {"initiative_id": initiative_id, "speakers_total": len(speeches)}
-    if unlisted:
+    if unlisted and offset <= 0:
+        # Like the speaker list, these come with the first window only, so later windows repeat no search.
         output["sittings_without_speaker_list"] = _unlisted_sittings(legislature, unlisted, look_up_issues=include_text)
     if not speeches:
         output["speakers"] = []

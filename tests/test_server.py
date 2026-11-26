@@ -181,3 +181,30 @@ def test_sitting_lookup_failure_is_not_reported_as_unpublished(tmp_path, monkeyp
     monkeypatch.setattr(server, "_issues_for_sitting", unreachable)
     [sitting] = server.get_debate("1")["sittings_without_speaker_list"]
     assert "could not read everything" in sitting["note"] and "not published yet;" not in sitting["note"]
+
+
+def test_only_sittings_without_speakers_are_listed_and_only_in_the_first_window(tmp_path, monkeypatch):
+    import json
+
+    from parlamento_mcp import store
+
+    monkeypatch.setenv("PARLAMENTO_MCP_CACHE", str(tmp_path))
+    speaker = {"deputadosOradores": [{"GP": "PS", "nome": "Ana Silva"}],
+               "publicacao": [{"pubTipo": "DAR I série",
+                               "URLDiario": "https://debates.parlamento.pt/catalogo/r3/dar/01/17/02/012/2026-10-16/4?pgs=4&org=PLC"}]}
+    initiative = {"IniId": "1", "IniLeg": "XVII", "IniTitulo": "Teste", "IniEventos": [
+        {"Fase": "Discussão generalidade", "DataFase": "2026-10-15",
+         "Intervencoesdebates": [{"dataReuniaoPlenaria": "2026-10-15", "oradores": [speaker]}]},
+        {"Fase": "Discussão especialidade", "DataFase": "2026-11-20",
+         "Intervencoesdebates": [{"dataReuniaoPlenaria": "2026-11-20", "oradores": None}]}]}
+    dataset = store.dataset_path("XVII")
+    dataset.parent.mkdir(parents=True, exist_ok=True)
+    dataset.write_text(json.dumps([initiative]), encoding="utf-8")
+    looked_up = []
+    monkeypatch.setattr(server, "_issues_for_sitting", lambda legislature, date: looked_up.append(date) or ([], []))
+    first = server.get_debate("1", include_text=False)
+    assert [sitting["sitting_date"] for sitting in first["sittings_without_speaker_list"]] == ["2026-11-20"]
+    assert first["speakers_total"] == 1
+    monkeypatch.setattr(server, "_load_issue_or_error", lambda *arguments: (None, "not cached"))
+    later = server.get_debate("1", offset=5000)
+    assert "sittings_without_speaker_list" not in later and looked_up == []
