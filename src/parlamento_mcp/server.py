@@ -339,6 +339,7 @@ def list_votes(
     results = []
     for row in rows[:limit]:
         record = _vote_record(row)
+        del record["published_detail"]  # the same positions as raw HTML; get_vote keeps it
         record["initiative"] = f"{row['initiative_type']} n.º {row['initiative_number']}/{legislature}/{row['initiative_session']}.ª"
         record["initiative_title"] = row["initiative_title"]
         results.append(record)

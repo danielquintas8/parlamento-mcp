@@ -47,3 +47,9 @@ def test_plenary_vote_is_linked_to_its_sitting_issue(cache):
 def test_title_search_matches_word_beginnings(cache):
     found = server.search_initiatives(query="nacional")["results"]
     assert [initiative["initiative_id"] for initiative in found] == [NATIONALITY_LAW]
+
+
+def test_vote_list_leaves_out_the_raw_html_detail(cache):
+    vote = server.list_votes(limit=1)["results"][0]
+    assert "published_detail" not in vote
+    assert "published_detail" in server.get_vote(vote["vote_id"])
