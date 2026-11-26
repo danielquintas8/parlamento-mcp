@@ -1,3 +1,5 @@
+import pytest
+
 from parlamento_mcp.diario import (
     DiarioIssue,
     _form_state,
@@ -76,10 +78,10 @@ def test_oral_statements_mid_sitting_and_at_the_end_are_separate_parts():
     sections = vote_statement_sections(MID_SITTING_TEXT)
     assert sections["oral_parts"] == 2
     first, second = sections["oral"].split("\n[…]\n")
-    assert first.startswith("A Sr.ª Presidente (Teresa Morais): — Para as declarações de voto orais")
+    assert first.startswith("Para as declarações de voto orais")
     assert "licença parental importa" in first
     assert "foi rejeitado" not in first
-    assert second.startswith("A Sr.ª Presidente (Teresa Morais): — Vamos agora passar às declarações de voto orais")
+    assert second.startswith("Vamos agora passar às declarações de voto orais")
     assert "o texto não resolve o problema" in second
     assert "apresentaremos" not in sections["oral"]
 
@@ -204,3 +206,40 @@ def test_search_for_an_unpublished_sitting_reads_a_bounded_number_of_issues(monk
     read = _listing_of_sittings(monkeypatch, _sitting_dates(60))
     assert diario.find_issues_for_sitting("XVII", 2, "2026-11-30") == []
     assert len(read) <= diario.MAX_ISSUES_SCANNED
+
+
+# Wordings with which the chair opens oral statements in other sittings (Diário I série, XVII, 1.ª sessão).
+OTHER_OPENINGS = {
+    "113": "O Sr. Presidente: — Vamos então dar início às declarações de voto. A primeira é do Partido Socialista, que "
+           "tinha pedido para\nfazer uma declaração de voto oral relativamente aos TVDE.",
+    "083": "O Sr. Presidente: — Para fazer uma declaração de voto oral, dou a palavra ao Sr. Deputado Hugo Costa.",
+    "041": "O Sr. Presidente: — Srs. Deputados, como só nos falta fazer a votação do parecer, creio que é melhor fazer, "
+           "desde já, a declaração de voto oral, pelo que dou a palavra à Sr.ª Deputada Paula Santos.",
+    "commas": "O Sr. Presidente: — Passamos agora, Sr.as e Srs. Deputados, às declarações de voto orais.",
+    # Synthetic: only the floor being given marks the opening.
+    "floor-only": "O Sr. Presidente: — Segue-se a declaração de voto oral do PS. Tem a palavra o Sr. Deputado Hugo Costa.",
+}
+
+
+@pytest.mark.parametrize("issue", sorted(OTHER_OPENINGS))
+def test_other_chair_wordings_open_oral_statements(issue):
+    text = (
+        "Eram 15 horas.\nSubmetido à votação, foi aprovado.\n"
+        f"{OTHER_OPENINGS[issue]}\n"
+        "O Sr. Hugo Costa (PS): — Sr. Presidente, nós votamos contra porque a proposta não protege os trabalhadores.\n"
+        "Não aceitamos esta solução.\n"
+        "Eram 13 horas e 11 minutos.\n"
+    )
+    sections = vote_statement_sections(text)
+    assert sections["oral_parts"] == 1
+    assert "Não aceitamos esta solução." in sections["oral"]
+    assert "Submetido" not in sections["oral"]
+
+
+def test_chair_deferring_statements_does_not_open_them():
+    text = (
+        "Eram 15 horas.\n"
+        "O Sr. Presidente: — Fica registado. No final, procederemos às declarações de voto orais.\n"
+        "Submetido à votação, foi aprovado.\n"
+    )
+    assert vote_statement_sections(text)["oral"] is None

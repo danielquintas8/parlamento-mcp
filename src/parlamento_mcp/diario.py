@@ -337,43 +337,88 @@ SITTING_OPENS = re.compile(r"^\s*Eram \d+ horas", re.MULTILINE)
 # A speaker turn: "O Sr. Presidente: —", "A Sr.ª Presidente (Teresa Morais): —", "O Sr. André Ventura (CH): —".
 SPEAKER_TURN = re.compile(r"(?:^|\n)\s*((?:O|A)\s+Sr\.(?:ª)?\s+[^:—\n]{1,120}?)\s*:\s*—")
 # Deputies announce statements during the votes ("para anunciar uma declaração de voto oral") and the chair
-# notes them ("Fica registado"). Only the chair's words that open the statements start an oral section.
-CHAIR_OPENS_STATEMENTS = re.compile(
-    r"(passamos|vamos\s+(agora\s+)?passar|para\s+as\s*$|para\s+a\s+primeira\s+das|temos\s+agora\s+os\s+pedidos\s+de)[^.]{0,40}$",
+# notes them ("Fica registado"). A part with oral statements starts where the chair opens them, in one of two
+# ways seen in the Diário: an opening phrase before the mention ("Passamos agora às declarações de voto orais",
+# "Vamos então dar início", "Para uma declaração de voto oral, tem a palavra") or giving the floor right after it
+# ("…desde já, a declaração de voto oral, pelo que dou a palavra à Sr.ª Deputada Paula Santos").
+CHAIR_OPENS_BEFORE = re.compile(
+    r"passamos|passar|dar\s+in[íi]cio|come[çc]ar|para\s+(as|a|uma)\b|para\s+fazer|primeira|desde\s+j[áa]|temos\s+agora",
     re.IGNORECASE,
 )
-# The chair returns to voting: "Submetido à votação, foi aprovado." or "Passamos agora à votação ...".
-VOTING_RESUMES = re.compile(
-    r"Submetid[oa]s?\s+[àa]\s+vota|(?:Passamos|Vamos)\s+(?:agora\s+)?(?:[àa]|para\s+a)\s+vota|\bVotamos\b",
-    re.IGNORECASE,
-)
+CHAIR_GIVES_FLOOR = re.compile(r"\b(tem|dou)\s+a\s+palavra|tem\s+in[íi]cio", re.IGNORECASE)
+CHAIR_DEFERS = re.compile(r"no\s+final|procederemos|ter[ãa]o\s+direito|inscri[çc]|fica\s+registad|anunci", re.IGNORECASE)
+# Sentence ends, not counting the abbreviations "Sr.", "Srs.", "Sr.as" and "n.º".
+SENTENCE_END = re.compile(r"(?<!\bSr)(?<!\bSrs)(?<!\bn)[.!?]\s")
+# Voting resumes at a vote's stage direction ("Submetido à votação, foi aprovado.") or when the chair speaks of
+# voting again without mentioning vote statements. Deputies' own words ("nós votamos contra") never end a part.
+VOTE_RECORDED = re.compile(r"Submetid[oa]s?\s+[àa]\s+vota", re.IGNORECASE)
+CHAIR_VOTING = re.compile(r"\bvot(ar|amos|a[çc][ãa]o|a[çc][õo]es)\b", re.IGNORECASE)
 
 
-def _speaker_at(issue_text: str, position: int) -> str | None:
-    turns = list(SPEAKER_TURN.finditer(issue_text, max(0, position - 20000), position))
-    return re.sub(r"\s+", " ", turns[-1].group(1)) if turns else None
+def _turns(issue_text: str, start: int, limit: int) -> list[tuple[int, int, str]]:
+    """(header start, header end, speaker) of every speaker turn between two offsets."""
+    return [
+        (turn.start(1), turn.end(), re.sub(r"\s+", " ", turn.group(1)))
+        # Start one character early: the pattern anchors on the newline before a header, and a search that
+        # starts on the header itself would skip that first turn.
+        for turn in SPEAKER_TURN.finditer(issue_text, max(0, start - 1), limit)
+    ]
+
+
+def _turn_containing(issue_text: str, position: int) -> tuple[int, int, str] | None:
+    turns = _turns(issue_text, max(0, position - 20000), position)
+    return turns[-1] if turns else None
+
+
+def _sentence_start(issue_text: str, turn_end: int, position: int) -> int:
+    before = issue_text[turn_end:position]
+    return turn_end + max((end.end() for end in SENTENCE_END.finditer(before)), default=0)
+
+
+def _chair_opens(issue_text: str, mention: re.Match, sentence_start: int, next_turn: int) -> bool:
+    sentence = issue_text[sentence_start : mention.start()]
+    after = issue_text[mention.end() : min(next_turn, mention.end() + 300)]
+    if CHAIR_DEFERS.search(sentence):
+        return False
+    return bool(CHAIR_OPENS_BEFORE.search(sentence) or CHAIR_GIVES_FLOOR.search(after))
+
+
+def _voting_resumes(issue_text: str, start: int, limit: int) -> int:
+    recorded = VOTE_RECORDED.search(issue_text, start, limit)
+    end = recorded.start() if recorded else limit
+    turns = _turns(issue_text, start, end)
+    for index, (header_start, header_end, speaker) in enumerate(turns):
+        if "Presidente" not in speaker:
+            continue
+        content_end = turns[index + 1][0] if index + 1 < len(turns) else end
+        content = issue_text[header_end:content_end]
+        if CHAIR_VOTING.search(content) and not ANY_STATEMENT_MENTION.search(content):
+            return header_start
+    return end
 
 
 def oral_statement_segments(issue_text: str, start: int, limit: int) -> list[tuple[int, int]]:
     """(start, end) offsets of the parts of a sitting where the chair opens oral vote statements.
 
-    Each part starts at the line where the chair opens the statements and ends where voting resumes, or at
-    `limit` (the written-statements section or the end of the text). Overlapping parts are merged.
+    Each part starts at the line of the chair's sentence that opens the statements and ends where voting
+    resumes, or at `limit` (the written-statements section or the end of the text). Overlapping parts merge.
     """
     segments: list[tuple[int, int]] = []
     for mention in ORAL_STATEMENTS.finditer(issue_text, start, limit):
-        sentence_start = max(issue_text.rfind(".", 0, mention.start()), issue_text.rfind(":", 0, mention.start())) + 1
-        if not CHAIR_OPENS_STATEMENTS.search(issue_text[sentence_start : mention.start()]):
+        turn = _turn_containing(issue_text, mention.start())
+        if turn is None or "Presidente" not in turn[2]:
             continue
-        speaker = _speaker_at(issue_text, mention.start()) or ""
-        if "Presidente" not in speaker:
+        following = SPEAKER_TURN.search(issue_text, mention.end(), limit)
+        next_turn = following.start(1) if following else limit
+        sentence_start = _sentence_start(issue_text, turn[1], mention.start())
+        if not _chair_opens(issue_text, mention, sentence_start, next_turn):
             continue
-        line_start = issue_text.rfind("\n", 0, mention.start()) + 1
-        if segments and line_start <= segments[-1][1]:
-            continue
-        resumes = VOTING_RESUMES.search(issue_text, mention.end(), limit)
-        end = issue_text.rfind("\n", 0, resumes.start()) + 1 if resumes else limit
-        segments.append((line_start, max(end, mention.end())))
+        part_start = sentence_start + len(issue_text[sentence_start:mention.start()]) - len(issue_text[sentence_start:mention.start()].lstrip())
+        part_end = max(_voting_resumes(issue_text, next_turn, limit), mention.end())
+        if segments and part_start <= segments[-1][1]:
+            segments[-1] = (segments[-1][0], max(segments[-1][1], part_end))
+        else:
+            segments.append((part_start, part_end))
     return segments
 
 
