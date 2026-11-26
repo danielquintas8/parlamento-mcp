@@ -464,6 +464,30 @@ def _issues_for_sitting(legislature: str, sitting_date: str) -> tuple[list[diari
     return [], unavailable
 
 
+def _unlisted_sittings(legislature: str, unlisted: dict[str, list[str]], look_up_issues: bool) -> list[dict[str, Any]]:
+    """Sittings that debated the initiative but whose speakers the open data does not list yet (the newest
+    weeks, and some older sittings), with the Diário issue that holds the whole sitting when one is published."""
+    entries = []
+    for sitting_date, phases in sorted(unlisted.items()):
+        entry: dict[str, Any] = {"sitting_date": sitting_date, "phases": phases}
+        if look_up_issues:
+            try:
+                issues, unavailable = _issues_for_sitting(legislature, sitting_date)
+            except httpx.HTTPError as error:
+                issues, unavailable = [], [f"parlamento.pt could not be reached: {error}"]
+            entry["diario_issues"] = [{"session": issue.session, "number": issue.number} for issue in issues]
+            entry["note"] = (
+                "the open data lists this debate but not its speakers; the sitting's whole Diário issue holds it: "
+                "read_diario with the issue above and look for the initiative's number"
+                if issues else
+                "no published Diário issue records this sitting yet; the Diário appears some weeks after each sitting"
+            )
+            if unavailable:
+                entry["unavailable"] = unavailable
+        entries.append(entry)
+    return entries
+
+
 @server.tool()
 @_reported
 def get_debate(
@@ -483,15 +507,28 @@ def get_debate(
     legislature = _legislature(legislature)
     sitting_date = _date(sitting_date, "sitting_date")
     with store.connect(legislature) as connection:
-        query = "SELECT * FROM speeches WHERE initiative_id=?"
+        where = "WHERE initiative_id=?"
         parameters: list[Any] = [str(initiative_id)]
         if sitting_date:
-            query += " AND sitting_date=?"
+            where += " AND sitting_date=?"
             parameters.append(sitting_date)
-        speeches = connection.execute(query + " ORDER BY sitting_date, first_page", parameters).fetchall()
-    if not speeches:
+        speeches = connection.execute(f"SELECT * FROM speeches {where} ORDER BY sitting_date, first_page", parameters).fetchall()
+        sittings = connection.execute(
+            f"SELECT sitting_date, phase FROM debate_sittings {where} ORDER BY sitting_date, phase", parameters
+        ).fetchall()
+    dates_with_speakers = {speech["sitting_date"] for speech in speeches}
+    unlisted: dict[str, list[str]] = {}
+    for sitting in sittings:
+        if sitting["sitting_date"] not in dates_with_speakers:
+            unlisted.setdefault(sitting["sitting_date"], []).append(sitting["phase"])
+    if not speeches and not unlisted:
         return {"initiative_id": initiative_id, "speakers": [], "note": "no plenary debate recorded for this initiative"}
     output: dict[str, Any] = {"initiative_id": initiative_id, "speakers_total": len(speeches)}
+    if unlisted:
+        output["sittings_without_speaker_list"] = _unlisted_sittings(legislature, unlisted, look_up_issues=include_text)
+    if not speeches:
+        output["speakers"] = []
+        return output
     if offset <= 0:
         shown = speeches[: _limit(max_speakers, 1000)]
         output["speakers"] = [

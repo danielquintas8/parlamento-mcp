@@ -16,7 +16,7 @@ An MCP server that gives any agent the official record of Portugal's parliament,
 | `get_initiative` | One initiative with its text link, every phase, committee documents, opinions received, votes and debates. |
 | `list_votes` | Votes with each party's position. Filter by date, party and position, result, phase or title. |
 | `get_vote` | One vote, the initiatives it decided and the Diário issue of the sitting. |
-| `get_debate` | Who spoke on an initiative (party, government role, video) and the Diário text of those pages. |
+| `get_debate` | Who spoke on an initiative (party, government role, video) and the Diário text of those pages. For a sitting with no speaker list yet, the Diário issue that holds it. |
 | `get_vote_statements` | The oral and written vote statements of one sitting, as printed in its Diário. |
 | `read_diario` | Any page range of a Diário da Assembleia da República, I série, issue. |
 | `read_document` | The text of any linked parlamento.pt document, such as a bill or a committee report. |
@@ -33,7 +33,9 @@ Everything comes from the Assembleia da República itself.
 
 ## Limits
 
-- The Diário of a sitting is published some weeks after it. Until then a vote has its result and positions but no debate text or vote statements.
+- The Diário of a sitting is published some weeks after it. Until then a vote has its result and positions but no debate text or vote statements. In November 2026 the newest Diário recorded the sitting of 28 October, while votes reached 24 November.
+- The open data lists the speakers of a debate even later than the Diário appears. In November 2026 its newest speakers were from the sitting of 9 October. For a debate with no speaker list, `get_debate` names the Diário issue that holds the whole sitting, or says that it is not published yet.
+- No official source gives the debate text sooner. The parliament's video archive and its interventions dataset stop at the same weeks. Only the live broadcast is current, and the server does not transcribe it.
 - Vote statements belong to a sitting, not to a single vote. The tool returns the statement sections of the sitting, and the agent finds the part about the bill in question.
 - Deputies may announce a written statement and not deliver it on time, so many votes have none.
 - Plenary votes are recorded by parliamentary group. An entry such as `77-PSD` is a counted group, and a name is a deputy who voted apart from the group.

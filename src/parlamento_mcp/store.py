@@ -23,7 +23,7 @@ from .parsing import (
 
 DATASET_MAX_AGE_SECONDS = 24 * 3600
 RETRY_AFTER_FAILURE_SECONDS = 3600
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
@@ -80,6 +80,14 @@ CREATE TABLE speeches (
     last_page INTEGER
 );
 CREATE INDEX speeches_by_initiative ON speeches(initiative_id);
+-- Every plenary sitting that debated an initiative, including the newest ones, whose speakers the open data
+-- has not listed yet.
+CREATE TABLE debate_sittings (
+    initiative_id TEXT,
+    sitting_date TEXT,
+    phase TEXT,
+    PRIMARY KEY (initiative_id, sitting_date, phase)
+);
 CREATE TABLE sitting_issues (
     legislature TEXT,
     sitting_date TEXT,
@@ -195,6 +203,14 @@ def build_database(legislature: str, json_path: Path, db_path: Path) -> None:
                 # The open data repeats some speeches word for word; keep one row for each.
                 speeches = [row for row in _speeches(initiative_id, event) if not (row in seen_speeches or seen_speeches.add(row))]
                 connection.executemany("INSERT INTO speeches VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", speeches)
+                connection.executemany(
+                    "INSERT OR IGNORE INTO debate_sittings VALUES (?,?,?)",
+                    [
+                        (initiative_id, sitting_date, clean_text(event.get("Fase")))
+                        for debate in as_list(event.get("Intervencoesdebates"))
+                        if (sitting_date := clean_text(debate.get("dataReuniaoPlenaria")))
+                    ],
+                )
                 for body, vote in _votes(initiative_id, event):
                     vote_id = clean_text(vote.get("id"))
                     positions = parse_vote_detail(vote.get("detalhe"), vote.get("ausencias"))

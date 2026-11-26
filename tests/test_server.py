@@ -126,3 +126,35 @@ def test_author_filter_matches_whole_party_codes(tmp_path, monkeypatch):
     assert ids("Ana") == ["4"]
     assert ids("CH") == ["3"]
     assert ids("_") == []
+
+
+def test_debate_without_a_speaker_list_points_to_its_sitting_issue(tmp_path, monkeypatch):
+    import json
+
+    from parlamento_mcp import diario, store
+
+    monkeypatch.setenv("PARLAMENTO_MCP_CACHE", str(tmp_path))
+    # Like initiative 377299: the open data lists the sitting of 2026-10-21 but no speakers yet.
+    initiative = {"IniId": "377299", "IniLeg": "XVII", "IniTitulo": "Teste", "IniEventos": [
+        {"Fase": "Apreciação", "DataFase": "2026-10-21",
+         "Intervencoesdebates": [{"dataReuniaoPlenaria": "2026-10-21", "oradores": None}]}]}
+    dataset = store.dataset_path("XVII")
+    dataset.parent.mkdir(parents=True, exist_ok=True)
+    dataset.write_text(json.dumps([initiative]), encoding="utf-8")
+    issue = diario.DiarioIssue("XVII", 2, "014", {}, "pdf", "https://debates.parlamento.pt/")
+    looked_up = []
+
+    def issues_for_sitting(legislature, sitting_date):
+        looked_up.append(sitting_date)
+        return [issue], []
+
+    monkeypatch.setattr(server, "_issues_for_sitting", issues_for_sitting)
+    debate = server.get_debate("377299")
+    assert "note" not in debate and debate["speakers"] == []
+    [sitting] = debate["sittings_without_speaker_list"]
+    assert sitting["sitting_date"] == "2026-10-21" and sitting["phases"] == ["Apreciação"]
+    assert sitting["diario_issues"] == [{"session": 2, "number": "014"}]
+    looked_up.clear()
+    quick = server.get_debate("377299", include_text=False)
+    assert quick["sittings_without_speaker_list"] == [{"sitting_date": "2026-10-21", "phases": ["Apreciação"]}]
+    assert looked_up == []
