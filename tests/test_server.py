@@ -53,3 +53,32 @@ def test_vote_list_leaves_out_the_raw_html_detail(cache):
     vote = server.list_votes(limit=1)["results"][0]
     assert "published_detail" not in vote
     assert "published_detail" in server.get_vote(vote["vote_id"])
+
+
+def test_unanimous_votes_without_detail_count_for_every_party(tmp_path, monkeypatch):
+    import json
+
+    from parlamento_mcp import store
+
+    monkeypatch.setenv("PARLAMENTO_MCP_CACHE", str(tmp_path))
+    votes = [
+        {"id": "1", "data": "2026-01-10", "resultado": "Aprovado", "unanime": "unanime", "detalhe": None, "tipoReuniao": "RP"},
+        {"id": "2", "data": "2026-01-11", "resultado": "Aprovado", "unanime": "unanime",
+         "detalhe": "Ausência: <I>JPP</I>", "tipoReuniao": "RP"},
+        {"id": "3", "data": "2026-01-12", "resultado": "Rejeitado", "unanime": None,
+         "detalhe": "A Favor: <I>PS</I><BR>Contra:<I>PSD</I>", "tipoReuniao": "RP"},
+    ]
+    initiative = {"IniId": "9", "IniLeg": "XVII", "IniTitulo": "Teste", "IniDescTipo": "Projeto de Lei",
+                  "IniEventos": [{"Fase": "Votação na generalidade", "DataFase": "2026-01-10", "Votacao": votes}]}
+    dataset = store.dataset_path("XVII")
+    dataset.parent.mkdir(parents=True, exist_ok=True)
+    dataset.write_text(json.dumps([initiative]), encoding="utf-8")
+
+    def ids(**filters):
+        return sorted(vote["vote_id"] for vote in server.list_votes(**filters)["results"])
+
+    assert ids(party="PS", position="in_favour") == ["1", "2", "3"]
+    assert ids(party="JPP", position="in_favour") == ["1"]
+    assert ids(party="JPP", position="absent") == ["2"]
+    assert ids(party="PSD", position="against") == ["3"]
+    assert "unanimous_note" in server.get_vote("1")

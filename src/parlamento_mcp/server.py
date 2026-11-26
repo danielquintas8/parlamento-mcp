@@ -97,7 +97,8 @@ def _initiative_brief(row: sqlite3.Row) -> dict[str, Any]:
 
 
 def _vote_record(row: sqlite3.Row) -> dict[str, Any]:
-    return {
+    positions = json.loads(row["positions"] or "{}")
+    record = {
         "vote_id": row["vote_id"],
         "initiative_id": row["initiative_id"],
         "date": row["date"],
@@ -106,9 +107,16 @@ def _vote_record(row: sqlite3.Row) -> dict[str, Any]:
         "description": row["description"],
         "result": row["result"],
         "unanimous": bool(row["unanimous"]),
-        "positions": json.loads(row["positions"] or "{}"),
+        "positions": positions,
         "published_detail": row["detail"],
     }
+    if row["unanimous"]:
+        side = "in favour" if (row["result"] or "").startswith("Aprovad") else "against"
+        record["unanimous_note"] = (
+            f"unanimous: every group present voted {side}; groups listed only when the record names them "
+            "(absent groups are listed under 'absent')"
+        )
+    return record
 
 
 def _sitting_issues(connection: sqlite3.Connection, legislature: str, sitting_date: str) -> list[dict[str, Any]]:
@@ -279,7 +287,8 @@ def list_votes(
     """Votes with each party's position, newest first.
 
     party + position filter by how a party voted: position is 'in_favour', 'against', 'abstention' or 'absent'
-    (party alone matches any position). result: 'Aprovado' / 'Rejeitado'. phase matches the published phase,
+    (party alone matches any position). Unanimous votes count for every group not listed as absent.
+    result: 'Aprovado' / 'Rejeitado'. phase matches the published phase,
     e.g. 'Generalidade', 'Final Global', 'Especialidade'. body: 'plenary', 'committee' or 'any' ('any' also
     returns the few votes of the Comissão Permanente, which sits when the plenary does not).
     query searches initiative titles.
@@ -308,13 +317,23 @@ def list_votes(
         clauses.append("votes.date <= ?")
         parameters.append(date_to)
     if party:
-        position_clause = " AND vote_positions.position = ?" if position else ""
-        clauses.append(
-            "EXISTS (SELECT 1 FROM vote_positions WHERE vote_positions.vote_id = votes.vote_id "
+        # Unanimous votes are often published with no per-group detail: a group with no entry then voted with
+        # everyone else (in favour when approved, against when rejected).
+        party_rows = (
+            "SELECT 1 FROM vote_positions WHERE vote_positions.vote_id = votes.vote_id "
             "AND vote_positions.initiative_id = votes.initiative_id AND vote_positions.body = votes.body "
-            f"AND UPPER(vote_positions.party) = UPPER(?){position_clause})"
+            "AND UPPER(vote_positions.party) = UPPER(?)"
         )
-        parameters += [party, position] if position else [party]
+        unanimous_position = "CASE WHEN votes.result LIKE 'Aprovad%' THEN 'in_favour' ELSE 'against' END"
+        if position:
+            clauses.append(
+                f"(EXISTS ({party_rows} AND vote_positions.position = ?) "
+                f"OR (votes.unanimous = 1 AND NOT EXISTS ({party_rows}) AND {unanimous_position} = ?))"
+            )
+            parameters += [party, position, party, position]
+        else:
+            clauses.append(f"(EXISTS ({party_rows}) OR votes.unanimous = 1)")
+            parameters.append(party)
     if result:
         clauses.append("votes.result LIKE ?")
         parameters.append(f"%{result}%")
