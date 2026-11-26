@@ -276,13 +276,54 @@ ANY_STATEMENT_MENTION = re.compile(_flexible("declaração de voto") + "|" + _fl
 # The sitting opens with a line of its own, "Eram 15 horas e 4 minutos."; the summary before it can also
 # mention vote statements, so oral statements are searched only after this line.
 SITTING_OPENS = re.compile(r"^\s*Eram \d+ horas", re.MULTILINE)
+# A speaker turn: "O Sr. Presidente: —", "A Sr.ª Presidente (Teresa Morais): —", "O Sr. André Ventura (CH): —".
+SPEAKER_TURN = re.compile(r"(?:^|\n)\s*((?:O|A)\s+Sr\.(?:ª)?\s+[^:—\n]{1,120}?)\s*:\s*—")
+# Deputies announce statements during the votes ("para anunciar uma declaração de voto oral") and the chair
+# notes them ("Fica registado"). Only the chair's words that open the statements start an oral section.
+CHAIR_OPENS_STATEMENTS = re.compile(
+    r"(passamos|vamos\s+(agora\s+)?passar|para\s+as\s*$|para\s+a\s+primeira\s+das|temos\s+agora\s+os\s+pedidos\s+de)[^.]{0,40}$",
+    re.IGNORECASE,
+)
+# The chair returns to voting: "Submetido à votação, foi aprovado." or "Passamos agora à votação ...".
+VOTING_RESUMES = re.compile(
+    r"Submetid[oa]s?\s+[àa]\s+vota|(?:Passamos|Vamos)\s+(?:agora\s+)?(?:[àa]|para\s+a)\s+vota|\bVotamos\b",
+    re.IGNORECASE,
+)
+
+
+def _speaker_at(issue_text: str, position: int) -> str | None:
+    turns = list(SPEAKER_TURN.finditer(issue_text, max(0, position - 20000), position))
+    return re.sub(r"\s+", " ", turns[-1].group(1)) if turns else None
+
+
+def oral_statement_segments(issue_text: str, start: int, limit: int) -> list[tuple[int, int]]:
+    """(start, end) offsets of the parts of a sitting where the chair opens oral vote statements.
+
+    Each part starts at the line where the chair opens the statements and ends where voting resumes, or at
+    `limit` (the written-statements section or the end of the text). Overlapping parts are merged.
+    """
+    segments: list[tuple[int, int]] = []
+    for mention in ORAL_STATEMENTS.finditer(issue_text, start, limit):
+        sentence_start = max(issue_text.rfind(".", 0, mention.start()), issue_text.rfind(":", 0, mention.start())) + 1
+        if not CHAIR_OPENS_STATEMENTS.search(issue_text[sentence_start : mention.start()]):
+            continue
+        speaker = _speaker_at(issue_text, mention.start()) or ""
+        if "Presidente" not in speaker:
+            continue
+        line_start = issue_text.rfind("\n", 0, mention.start()) + 1
+        if segments and line_start <= segments[-1][1]:
+            continue
+        resumes = VOTING_RESUMES.search(issue_text, mention.end(), limit)
+        end = issue_text.rfind("\n", 0, resumes.start()) + 1 if resumes else limit
+        segments.append((line_start, max(end, mention.end())))
+    return segments
 
 
 def vote_statement_sections(issue_text: str) -> dict[str, str | int | None]:
     """The raw text of the oral and written vote-statement parts of a sitting's Diário.
 
-    Oral: from the first mention of oral vote statements after the sitting opens, to the written section
-    (or the end). Written: the 'Declarações de voto enviadas à Mesa para publicação' section, up to the
+    Oral: each part of the sitting that the chair opens for oral vote statements, up to where voting
+    resumes. Written: the 'Declarações de voto enviadas à Mesa para publicação' section, up to the
     attendance list. Both are cut from the official text without any rewording.
     """
     written_match = WRITTEN_STATEMENTS.search(issue_text)
@@ -294,10 +335,7 @@ def vote_statement_sections(issue_text: str) -> dict[str, str | int | None]:
         written = issue_text[start : end_match.start() if end_match else len(issue_text)].strip()
         oral_limit = start
     opening = SITTING_OPENS.search(issue_text)
-    oral_match = ORAL_STATEMENTS.search(issue_text, opening.end() if opening else 0, oral_limit)
-    oral = None
-    if oral_match:
-        start = issue_text.rfind("\n", 0, oral_match.start()) + 1
-        oral = issue_text[start:oral_limit].strip()
+    segments = oral_statement_segments(issue_text, opening.end() if opening else 0, oral_limit)
+    oral = "\n[…]\n".join(issue_text[start:end].strip() for start, end in segments) or None
     mentions = len(ANY_STATEMENT_MENTION.findall(issue_text))
-    return {"oral": oral, "written": written, "mentions_of_vote_statements": mentions}
+    return {"oral": oral, "oral_parts": len(segments), "written": written, "mentions_of_vote_statements": mentions}

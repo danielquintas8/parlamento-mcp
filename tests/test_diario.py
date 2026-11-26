@@ -22,6 +22,8 @@ Eram 9 horas.
 Bom dia, Sr.as e Srs. Deputados.
 O Sr. Alexandre Poço (PSD): — Sr. Presidente, para anunciar uma declaração de voto oral, em nome da
 minha bancada, no final dos trabalhos.
+O Sr. Presidente: — Fica registado.
+Submetido à votação, foi aprovado por unanimidade.
 Passamos, assim, às declarações de voto orais sobre as diversas votações.
 O Sr. Alexandre Poço (PSD): — Sr. Presidente, Sr.as e Srs. Deputados: Hoje todo o País ficará a saber.
 Eram 14 horas e 12 minutos.
@@ -41,12 +43,50 @@ def test_written_section_is_cut_between_heading_and_attendance():
     assert "Presenças e faltas" not in sections["written"]
 
 
-def test_oral_section_skips_the_summary_and_stops_at_written_section():
+def test_oral_section_starts_where_the_chair_opens_statements():
     sections = vote_statement_sections(ISSUE_TEXT)
-    assert sections["oral"].startswith("O Sr. Alexandre Poço (PSD): — Sr. Presidente, para anunciar")
+    assert sections["oral"].startswith("Passamos, assim, às declarações de voto orais")
+    assert "para anunciar" not in sections["oral"]
     assert "S U M Á R I O" not in sections["oral"]
     assert "enviadas à Mesa" not in sections["oral"]
+    assert sections["oral_parts"] == 1
     assert sections["mentions_of_vote_statements"] == 5
+
+
+# Shortened from Diário I série n.º 13 (XVII, 2.ª sessão): statements in the middle of the votes and at the end.
+MID_SITTING_TEXT = """\
+Eram 10 horas.
+O Sr. Luís Moreira Testa (PS): — Sr.ª Presidente, apresentaremos uma declaração de voto oral sobre o conjunto.
+
+A Sr.ª Presidente (Teresa Morais): — Fica registado. A Mesa foi informada de que o PCP também fará uma declaração de voto
+oral.
+Submetido à votação, foi aprovado.
+A Sr.ª Presidente (Teresa Morais): — Para as declarações de voto orais, relativamente à aprovação do Projeto de Lei n.º
+176/XVII/1.ª, tem a palavra a Sr.ª Deputada Isabel Mendes Lopes.
+A Sr.ª Isabel Mendes Lopes (L): — Sr.ª Presidente, votámos a favor porque a licença parental importa.
+A Sr.ª Presidente (Teresa Morais): — Passamos agora à votação do projeto de resolução seguinte.
+Submetido à votação, foi rejeitado.
+A Sr.ª Presidente (Teresa Morais): — Vamos agora passar às declarações de voto orais, que ficaram para o final.
+O Sr. Fabian Figueiredo (BE): — Sr.ª Presidente, votámos contra porque o texto não resolve o problema.
+Eram 14 horas e 47 minutos.
+"""
+
+
+def test_oral_statements_mid_sitting_and_at_the_end_are_separate_parts():
+    sections = vote_statement_sections(MID_SITTING_TEXT)
+    assert sections["oral_parts"] == 2
+    first, second = sections["oral"].split("\n[…]\n")
+    assert first.startswith("A Sr.ª Presidente (Teresa Morais): — Para as declarações de voto orais")
+    assert "licença parental importa" in first
+    assert "foi rejeitado" not in first
+    assert second.startswith("A Sr.ª Presidente (Teresa Morais): — Vamos agora passar às declarações de voto orais")
+    assert "o texto não resolve o problema" in second
+    assert "apresentaremos" not in sections["oral"]
+
+
+def test_member_announcements_alone_give_no_oral_section():
+    text = "Eram 10 horas.\nO Sr. André Ventura (CH): — Para anunciar uma declaração de voto oral.\nSubmetido à votação."
+    assert vote_statement_sections(text)["oral"] is None
 
 
 def test_pdf_line_breaks_inside_headings_still_match():
@@ -56,7 +96,7 @@ def test_pdf_line_breaks_inside_headings_still_match():
 
 def test_no_statements_gives_none():
     sections = vote_statement_sections("Eram 15 horas.\nO Sr. Presidente: — Está encerrada a sessão.")
-    assert sections == {"oral": None, "written": None, "mentions_of_vote_statements": 0}
+    assert sections == {"oral": None, "oral_parts": 0, "written": None, "mentions_of_vote_statements": 0}
 
 
 def test_sitting_date_from_open_data_header_without_spaces():
