@@ -176,3 +176,16 @@ def test_search_for_an_unlinked_sitting_reads_a_bounded_number_of_issues(monkeyp
     monkeypatch.setattr(diario, "load_issue", earlier_sitting)
     assert diario.find_issues_for_sitting("XVII", 2, "2026-11-24", after_number="010") == []
     assert len(read) == diario.MAX_ISSUES_SCANNED and read[0] == "011"
+
+
+def test_issue_number_cannot_escape_the_cache(tmp_path, monkeypatch):
+    import pytest
+
+    from parlamento_mcp import diario
+
+    monkeypatch.setenv("PARLAMENTO_MCP_CACHE", str(tmp_path))
+    for bad in ("../../../../etc/hosts", "abc", "1/2"):
+        with pytest.raises(ValueError):
+            diario.load_issue("XVII", 1, bad)
+    with pytest.raises(ValueError):
+        diario.load_issue("../XVII", 1, "009")

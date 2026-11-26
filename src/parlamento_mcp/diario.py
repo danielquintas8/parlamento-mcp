@@ -20,7 +20,7 @@ from pypdf import PdfReader
 
 from . import ar_site
 from .ar_site import normalize_label
-from .parsing import normalize_issue_number, roman_to_int
+from .parsing import normalize_issue_number
 
 
 @dataclass
@@ -205,10 +205,16 @@ def _from_listing(legislature: str, session: int, number: str) -> DiarioIssue:
     return DiarioIssue(legislature, session, number, pages, "Série I PDF", url)
 
 
+_ISSUE_NUMBER = re.compile(r"\d{1,4}(S\d+)?", re.IGNORECASE)
+
+
 def load_issue(legislature: str, session: int, number: str | int) -> DiarioIssue:
     """Load an issue from cache, open data or the Série I PDF listing, in that order."""
+    if not _ISSUE_NUMBER.fullmatch(str(number).strip()):
+        raise ValueError(f"issue number must look like '111' or '017S1', got {number!r}")
     number = normalize_issue_number(number)
-    roman_to_int(legislature)  # rejects anything that is not a legislature numeral
+    if not re.fullmatch(r"[IVXL]+", legislature):
+        raise ValueError(f"legislature must be a Roman numeral such as 'XVII', got {legislature!r}")
     cached = _issue_cache_path(legislature, session, number)
     if cached.exists():
         try:
