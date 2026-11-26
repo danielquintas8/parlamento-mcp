@@ -115,6 +115,8 @@ def test_author_filter_matches_whole_party_codes(tmp_path, monkeypatch):
         return sorted(found["initiative_id"] for found in server.search_initiatives(author=author)["results"])
 
     assert ids("PS") == ["1", "4"]
-    assert ids("psd") == ["2"]
+    assert ids("PSD") == ["2"]
     assert ids("Ventura") == ["3"]
+    assert ids("Ana") == ["4"]
     assert ids("CH") == ["3"]
+    assert ids("_") == []
