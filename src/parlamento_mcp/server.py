@@ -202,8 +202,11 @@ def _committee(committee: dict[str, Any]) -> dict[str, Any]:
     return {
         "committee": clean_text(committee.get("Nome")),
         "lead_committee": clean_text(committee.get("Competente")) == "S",
-        "rapporteurs": [clean_text(r.get("nome")) + (f" ({clean_text(r.get('gp'))})" if r.get("gp") else "")
-                        for r in as_list(committee.get("Relatores")) if isinstance(r, dict) and r.get("nome")],
+        "rapporteurs": [
+            clean_text(rapporteur.get("nome")) + (f" ({clean_text(rapporteur.get('gp'))})" if rapporteur.get("gp") else "")
+            for rapporteur in as_list(committee.get("Relatores"))
+            if isinstance(rapporteur, dict) and rapporteur.get("nome")
+        ],
         "documents": [
             {
                 "title": clean_text(document.get("TituloDocumento")),

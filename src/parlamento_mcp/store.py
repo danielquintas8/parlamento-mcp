@@ -197,7 +197,9 @@ def build_database(legislature: str, json_path: Path, db_path: Path) -> None:
                 for body, vote in _votes(initiative_id, event):
                     vote_id = clean_text(vote.get("id"))
                     positions = parse_vote_detail(vote.get("detalhe"), vote.get("ausencias"))
-                    diario_urls = [p["URLDiario"] for p in as_list(vote.get("publicacao")) if p.get("URLDiario")]
+                    diario_urls = [
+                        publication["URLDiario"] for publication in as_list(vote.get("publicacao")) if publication.get("URLDiario")
+                    ]
                     connection.execute(
                         "INSERT OR REPLACE INTO votes VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                         (
