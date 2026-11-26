@@ -151,8 +151,7 @@ def _votes(initiative_id: str, event: dict[str, Any]) -> Iterator[tuple[str, dic
 
 def build_database(legislature: str, json_path: Path, db_path: Path) -> None:
     initiatives = json.loads(json_path.read_text(encoding="utf-8-sig"))
-    temporary = db_path.with_suffix(".building")
-    temporary.unlink(missing_ok=True)
+    temporary = ar_site.unique_temporary(db_path, suffix=".building")
     connection = sqlite3.connect(temporary)
     try:
         connection.executescript(SCHEMA)
@@ -227,9 +226,11 @@ def build_database(legislature: str, json_path: Path, db_path: Path) -> None:
             [("schema_version", str(SCHEMA_VERSION)), ("legislature", legislature), ("source_mtime", str(json_path.stat().st_mtime))],
         )
         connection.commit()
+        connection.close()
+        temporary.replace(db_path)
     finally:
         connection.close()
-    temporary.replace(db_path)
+        temporary.unlink(missing_ok=True)
 
 
 def _schema_is_current(db_path: Path) -> bool:
@@ -242,8 +243,12 @@ def _schema_is_current(db_path: Path) -> bool:
 
 
 def ensure_database(legislature: str, force_refresh: bool = False) -> Path:
-    """Return a current SQLite index for the legislature, downloading and rebuilding when older than a day."""
-    with _build_lock:
+    """Return a current SQLite index for the legislature, downloading and rebuilding when older than a day.
+
+    The lock is held across processes: every agent session runs its own server on the same cache.
+    """
+    lock_path = ar_site.cache_dir() / "initiatives" / f"{legislature}.lock"
+    with _build_lock, ar_site.cross_process_lock(lock_path):
         json_path = dataset_path(legislature)
         db_path = database_path(legislature)
         downloaded = False

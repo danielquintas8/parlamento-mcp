@@ -5,12 +5,20 @@ from __future__ import annotations
 import html
 import os
 import re
+import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterator
 from urllib.parse import urljoin, urlparse
 
 import httpx
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
 BASE_URL = "https://www.parlamento.pt"
 USER_AGENT = "parlamento-mcp/0.1"
@@ -51,17 +59,54 @@ def fetch_text(url: str) -> str:
         return response.text
 
 
-def download_to(url: str, destination: Path) -> Path:
-    """Stream a URL to disk, writing to a temporary file first so a failed download never leaves a partial file."""
+def unique_temporary(destination: Path, suffix: str = ".partial") -> Path:
+    """A new, uniquely named file next to `destination`, so concurrent writers never share a temporary file."""
     destination.parent.mkdir(parents=True, exist_ok=True)
-    partial = destination.with_suffix(destination.suffix + ".partial")
-    with http_client() as client, client.stream("GET", url) as response:
-        response.raise_for_status()
-        with open(partial, "wb") as handle:
-            for chunk in response.iter_bytes():
-                handle.write(chunk)
-    partial.replace(destination)
+    handle, name = tempfile.mkstemp(dir=destination.parent, prefix=destination.name + ".", suffix=suffix)
+    os.close(handle)
+    return Path(name)
+
+
+def atomic_write_text(destination: Path, text: str) -> None:
+    """Write a file so readers see either the old content or the whole new content, never a truncated file."""
+    temporary = unique_temporary(destination)
+    try:
+        temporary.write_text(text, encoding="utf-8")
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def download_to(url: str, destination: Path) -> Path:
+    """Stream a URL to disk through a unique temporary file, so a failed or concurrent download never leaves a partial file."""
+    temporary = unique_temporary(destination)
+    try:
+        with http_client() as client, client.stream("GET", url) as response:
+            response.raise_for_status()
+            with open(temporary, "wb") as handle:
+                for chunk in response.iter_bytes():
+                    handle.write(chunk)
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
     return destination
+
+
+@contextmanager
+def cross_process_lock(path: Path) -> Iterator[None]:
+    """An exclusive lock shared by every server process using this cache (each agent session starts its own).
+
+    Uses flock where available (macOS, Linux); elsewhere it only orders threads of one process.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as handle:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def is_fresh(path: Path, max_age_seconds: float) -> bool:
