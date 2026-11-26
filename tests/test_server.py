@@ -204,6 +204,10 @@ def test_only_sittings_without_speakers_are_listed_and_only_in_the_first_window(
     monkeypatch.setattr(server, "_issues_for_sitting", lambda legislature, date: looked_up.append(date) or ([], []))
     first = server.get_debate("1", include_text=False)
     assert [sitting["sitting_date"] for sitting in first["sittings_without_speaker_list"]] == ["2026-11-20"]
+    assert server.get_initiative("1")["debates"] == [
+        {"sitting_date": "2026-10-15", "phase": "Discussão generalidade", "speeches": 1},
+        {"sitting_date": "2026-11-20", "phase": "Discussão especialidade", "speeches": 0},
+    ]
     assert first["speakers_total"] == 1
     monkeypatch.setattr(server, "_load_issue_or_error", lambda *arguments: (None, "not cached"))
     later = server.get_debate("1", offset=5000)

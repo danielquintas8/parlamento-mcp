@@ -247,10 +247,13 @@ def get_initiative(initiative_id: str, legislature: str = DEFAULT_LEGISLATURE) -
         votes = connection.execute(
             "SELECT * FROM votes WHERE initiative_id=? ORDER BY date, vote_id", (str(initiative_id),)
         ).fetchall()
+        # Debate sittings with their number of listed speeches; the newest have none listed yet (0).
         debates = connection.execute(
-            """SELECT sitting_date, phase, COUNT(*) AS speeches FROM speeches WHERE initiative_id=?
-               GROUP BY sitting_date, phase ORDER BY sitting_date""",
-            (str(initiative_id),),
+            """SELECT sitting_date, phase, SUM(listed) AS speeches FROM (
+                   SELECT sitting_date, phase, 1 AS listed FROM speeches WHERE initiative_id=?
+                   UNION ALL SELECT sitting_date, phase, 0 FROM debate_sittings WHERE initiative_id=?)
+               GROUP BY sitting_date, phase ORDER BY sitting_date, phase""",
+            (str(initiative_id), str(initiative_id)),
         ).fetchall()
     raw = json.loads(row["raw"])
     timeline = []
