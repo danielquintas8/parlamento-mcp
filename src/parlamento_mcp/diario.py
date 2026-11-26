@@ -260,9 +260,11 @@ MONTHS = {
 }
 # The open-data text drops the spaces: 'REUNIÃOPLENÁRIADE4DEJULHODE 2025'; the PDF keeps them.
 # "REUNIÃO PLENÁRIA DE 28 DE OUTUBRO DE 2026", or for the Comissão Permanente, which sits when the plenary does
-# not, "COMISSÃO PERMANENTE\nREUNIÃODE27DEAGOSTODE 2025" (1/015).
+# not, either "COMISSÃO PERMANENTE\nREUNIÃODE27DEAGOSTODE 2025" (1/015) or "REUNIÃODA COMISSÃO PERMANENTEDE10DE
+# SETEMBRODE 2025" (1/016).
 _SITTING_HEADER = re.compile(
-    r"(?:REUNI[ÃA]O\s*PLEN[ÁA]RIA|COMISS[ÃA]O\s*PERMANENTE\s*REUNI[ÃA]O)\s*DE\s*(\d{1,2})\s*DE\s*([A-ZÇ]+?)\s*DE\s*(\d{4})",
+    r"(?:REUNI[ÃA]O\s*PLEN[ÁA]RIA|COMISS[ÃA]O\s*PERMANENTE\s*REUNI[ÃA]O|REUNI[ÃA]O\s*DA\s*COMISS[ÃA]O\s*PERMANENTE)"
+    r"\s*DE\s*(\d{1,2})\s*DE\s*([A-ZÇ]+?)\s*DE\s*(\d{4})",
     re.IGNORECASE,
 )
 
@@ -327,7 +329,7 @@ def find_issues_for_sitting(legislature: str, session: int, sitting_date: str) -
         for number in numbers[low:]:
             issue, recorded = read_issue(number)
             if recorded is None:
-                continue  # no plenary header: a Comissão Permanente or solemn sitting, say
+                continue  # no sitting header with a date: a solemn sitting, say
             if recorded != sitting_date:
                 break
             found.append(issue)
