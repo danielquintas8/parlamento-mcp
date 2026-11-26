@@ -145,3 +145,21 @@ def test_a_sitting_maps_to_the_first_issue_published_after_it(tmp_path):
     with sqlite3.connect(db_path) as connection:
         rows = connection.execute("SELECT sitting_date, session, number, issue_date FROM sitting_issues").fetchall()
     assert rows == [("2025-12-05", 1, "038", "2025-12-06")]
+
+
+def test_speaker_named_only_by_group_is_kept(tmp_path):
+    # Like initiative 315180 at the sitting of 2025-07-04: the record names the group and the page, not the deputy.
+    speaker = {
+        "deputadosOradores": [{"GP": "PS", "idCadastro": None, "nome": None}],
+        "publicacao": [{"URLDiario": "https://debates.parlamento.pt/catalogo/r3/dar/01/17/01/009/2025-07-05/101?pgs=101&org=PLC", "pubTipo": "DAR I série"}],
+    }
+    initiative = {"IniId": "1", "IniLeg": "XVII", "IniTitulo": "Teste", "IniEventos": [
+        {"Fase": "Discussão generalidade", "DataFase": "2025-07-04",
+         "Intervencoesdebates": [{"dataReuniaoPlenaria": "2025-07-04", "oradores": [speaker]}]}]}
+    json_path = tmp_path / "IniciativasXVII.json"
+    json_path.write_text(json.dumps([initiative]), encoding="utf-8")
+    db_path = tmp_path / "IniciativasXVII.sqlite"
+    store.build_database("XVII", json_path, db_path)
+    with sqlite3.connect(db_path) as connection:
+        rows = connection.execute("SELECT speaker, party, first_page FROM speeches").fetchall()
+    assert rows == [(None, "PS", 101)]

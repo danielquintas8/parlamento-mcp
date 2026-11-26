@@ -139,10 +139,11 @@ def _speeches(initiative_id: str, event: dict[str, Any]) -> Iterator[tuple]:
                 publication for publication in as_list(speaker.get("publicacao"))
                 if publication.get("URLDiario") and clean_text(publication.get("pubTipo")).casefold() == "dar i série"
             ] or [None]
-            people: list[tuple[str, str | None, str | None]] = []
+            people: list[tuple[str | None, str | None, str | None]] = []
             for deputy in as_list(speaker.get("deputadosOradores")):
-                if deputy.get("nome"):
-                    people.append((clean_text(deputy["nome"]), clean_text(deputy.get("GP")) or None, None))
+                # Some records name only the group ({"GP": "PS", "nome": null}) but still give the Diário page.
+                if deputy.get("nome") or deputy.get("GP"):
+                    people.append((clean_text(deputy.get("nome")) or None, clean_text(deputy.get("GP")) or None, None))
             member = speaker.get("membrosGoverno") or {}
             if isinstance(member, dict) and member.get("nome"):
                 people.append((clean_text(member["nome"]), None, clean_text(member.get("cargo")) or None))
