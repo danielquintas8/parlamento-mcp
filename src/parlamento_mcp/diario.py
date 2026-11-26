@@ -165,6 +165,8 @@ def _choose(client, page_html: str, dropdown_suffix: str, label_prefix: str) -> 
     name = next((key for key in dropdowns if key.endswith(dropdown_suffix)), None)
     value = next((value for value, label in dropdowns.get(name, []) if label.startswith(label_prefix)), None)
     if name is None or value is None:
+        if dropdown_suffix == "ddlSessaoLegislativa" and name is not None:
+            raise SessionNotListed(f"the Série I listing offers no option {label_prefix!r}")
         raise ar_site.NotPublished(f"the Série I listing offers no option {label_prefix!r}")
     fields.update({name: value, "__EVENTTARGET": name, "__EVENTARGUMENT": ""})
     response = client.post(ar_site.DIARIO_SERIES_I_LIST_PAGE, data=fields)
@@ -172,7 +174,12 @@ def _choose(client, page_html: str, dropdown_suffix: str, label_prefix: str) -> 
     return response.text
 
 
-_listing_cache: dict[tuple[str, int], tuple[float, dict[str, str]]] = {}
+class SessionNotListed(ar_site.NotPublished):
+    """The Série I listing has no such session yet, so none of its issues is published."""
+
+
+# None marks a session the listing does not offer yet, so it is not asked again within the hour.
+_listing_cache: dict[tuple[str, int], tuple[float, dict[str, str] | None]] = {}
 LISTING_MAX_AGE_SECONDS = 3600
 
 
@@ -180,6 +187,8 @@ def listing_for(legislature: str, session: int) -> dict[str, str]:
     """Issue number -> PDF URL for one legislature and session, switching the listing page's dropdowns if needed."""
     cached = _listing_cache.get((legislature, session))
     if cached and time.time() - cached[0] < LISTING_MAX_AGE_SECONDS:
+        if cached[1] is None:
+            raise SessionNotListed(f"the Série I listing has no {session}.ª Sessão of {legislature} yet")
         return cached[1]
     with ar_site.http_client() as client:
         response = client.get(ar_site.DIARIO_SERIES_I_LIST_PAGE)
@@ -188,7 +197,11 @@ def listing_for(legislature: str, session: int) -> dict[str, str]:
         if listing_scope(page_html)[0] != legislature:
             page_html = _choose(client, page_html, "ddlLegislatura", f"{legislature} Legislatura")
         if listing_scope(page_html)[1] != session:
-            page_html = _choose(client, page_html, "ddlSessaoLegislativa", f"{session}.ª Sessão")
+            try:
+                page_html = _choose(client, page_html, "ddlSessaoLegislativa", f"{session}.ª Sessão")
+            except SessionNotListed:
+                _listing_cache[(legislature, session)] = (time.time(), None)
+                raise
     if listing_scope(page_html) != (legislature, session):
         raise ar_site.NotPublished(f"could not switch the Série I listing to {legislature} session {session}")
     issues = listed_issue_urls(page_html)

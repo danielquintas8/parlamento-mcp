@@ -312,3 +312,33 @@ def test_chair_naming_the_speaker_first_opens_statements(chair_line):
         "Eram 13 horas e 11 minutos.\n"
     )
     assert "votámos a favor porque o País precisa" in vote_statement_sections(text)["oral"]
+
+
+def test_session_missing_from_the_listing_is_reported_once_as_not_listed(monkeypatch):
+    from contextlib import contextmanager
+
+    from parlamento_mcp import ar_site, diario
+
+    requests = []
+
+    class Page:
+        text = LISTING_HTML
+
+        def raise_for_status(self):
+            pass
+
+    class Client:
+        def get(self, url):
+            requests.append(url)
+            return Page()
+
+    @contextmanager
+    def http_client():
+        yield Client()
+
+    monkeypatch.setattr(ar_site, "http_client", http_client)
+    monkeypatch.setattr(diario, "_listing_cache", {})
+    for _ in range(2):
+        with pytest.raises(diario.SessionNotListed):
+            diario.listing_for("XVII", 3)
+    assert len(requests) == 1

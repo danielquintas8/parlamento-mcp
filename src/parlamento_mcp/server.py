@@ -456,6 +456,8 @@ def _issues_for_sitting(legislature: str, sitting_date: str) -> tuple[list[diari
     for session in sessions:
         try:
             found = diario.find_issues_for_sitting(legislature, session, sitting_date)
+        except diario.SessionNotListed:
+            continue  # a session with no published issue has nothing to search, and nothing went unread
         except ar_site.NotPublished as error:
             unavailable.append(str(error))
             continue
