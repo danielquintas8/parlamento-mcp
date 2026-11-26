@@ -71,12 +71,28 @@ def _find_pages(node) -> list | None:
     return None
 
 
+_session_folder_cache: dict[tuple[str, int], tuple[float, list[ar_site.Link]]] = {}
+FOLDER_MAX_AGE_SECONDS = 3600
+
+
+def _open_data_session_folder(legislature: str, session: int) -> list[ar_site.Link]:
+    """Links of the open-data folder holding one session's issues, kept for an hour (it changes rarely)."""
+    cached = _session_folder_cache.get((legislature, session))
+    if cached and time.time() - cached[0] < FOLDER_MAX_AGE_SECONDS:
+        return cached[1]
+    _, links = ar_site.follow_folders(
+        ar_site.DIARIO_DATASET_PAGE, ["Série I", f"{legislature} Legislatura", f"Sessão {session:02d}"]
+    )
+    _session_folder_cache[(legislature, session)] = (time.time(), links)
+    return links
+
+
 def _from_open_data(legislature: str, session: int, number: str) -> DiarioIssue:
     issue_label = f"Número {number}"
-    _, links = ar_site.follow_folders(
-        ar_site.DIARIO_DATASET_PAGE,
-        ["Série I", f"{legislature} Legislatura", f"Sessão {session:02d}", issue_label],
-    )
+    folder = ar_site.find_link(_open_data_session_folder(legislature, session), issue_label)
+    if folder is None:
+        raise ar_site.NotPublished(f"{issue_label} is not (yet) in the open-data folder for {legislature} session {session}")
+    links = ar_site.parse_links(ar_site.fetch_text(folder.url), folder.url)
     json_link = next((link for link in links if link.label.casefold().endswith(".json.txt")), None)
     if json_link is None:
         raise ar_site.NotPublished(f"no JSON file in open-data folder {issue_label}")
@@ -240,15 +256,19 @@ def sitting_date_of(issue: DiarioIssue) -> str | None:
     return None
 
 
+# Each issue read is a PDF of 1 to 3 MB; the open data lags a few weeks, so a dozen covers the gap.
+MAX_ISSUES_SCANNED = 12
+
+
 def find_issues_for_sitting(legislature: str, session: int, sitting_date: str, after_number: str | None) -> list[DiarioIssue]:
     """Issues of a session, listed after `after_number`, whose first page records the given sitting.
 
     Used when the open data has not yet linked the sitting to its issue. Issues are read in order and the
-    search stops at the first issue that records a later sitting.
+    search stops at the first issue that records a later sitting, or after MAX_ISSUES_SCANNED issues.
     """
     found = []
     numbers = sorted(number for number in listing_for(legislature, session) if after_number is None or number > after_number)
-    for number in numbers:
+    for number in numbers[:MAX_ISSUES_SCANNED]:
         try:
             issue = load_issue(legislature, session, number)
         except ar_site.NotPublished:

@@ -160,3 +160,19 @@ def test_damaged_cached_issue_is_fetched_again(tmp_path, monkeypatch):
     issue = diario.load_issue("XVII", 1, "009")
     assert issue.pages == fresh.pages
     assert diario.load_issue("XVII", 1, "009").source == "open-data JSON"
+
+
+def test_search_for_an_unlinked_sitting_reads_a_bounded_number_of_issues(monkeypatch):
+    from parlamento_mcp import diario
+
+    listing = {f"{number:03d}": f"https://app.parlamento.pt/{number}.pdf" for number in range(1, 60)}
+    monkeypatch.setattr(diario, "listing_for", lambda legislature, session: listing)
+    read = []
+
+    def earlier_sitting(legislature, session, number):
+        read.append(number)
+        return DiarioIssue(legislature, session, number, {1: "REUNIÃO PLENÁRIA DE 1 DE OUTUBRO DE 2026"}, "test", "")
+
+    monkeypatch.setattr(diario, "load_issue", earlier_sitting)
+    assert diario.find_issues_for_sitting("XVII", 2, "2026-11-24", after_number="010") == []
+    assert len(read) == diario.MAX_ISSUES_SCANNED and read[0] == "011"
