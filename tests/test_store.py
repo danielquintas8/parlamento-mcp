@@ -123,22 +123,25 @@ def test_repeated_speech_records_are_stored_once(tmp_path):
     assert _counts(db_path)["speeches"] == 1
 
 
-def test_a_sitting_maps_to_the_issue_most_of_its_speeches_cite(tmp_path):
-    def speech(issue_number, page):
+def test_a_sitting_maps_to_the_first_issue_published_after_it(tmp_path):
+    def speech(issue_number, issue_date, page):
         return {
             "deputadosOradores": [{"GP": "PS", "idCadastro": str(page), "nome": f"Deputado {page}"}],
             "publicacao": [{"pubTipo": "DAR I série",
-                            "URLDiario": f"https://debates.parlamento.pt/catalogo/r3/dar/01/17/01/{issue_number}/2025-06-28/{page}?pgs={page}&org=PLC"}],
+                            "URLDiario": f"https://debates.parlamento.pt/catalogo/r3/dar/01/17/01/{issue_number}/{issue_date}/{page}?pgs={page}&org=PLC"}],
         }
 
-    speakers = [speech("006", page) for page in range(4, 9)] + [speech("009", 40)]
+    # Real counts for the sitting of 2025-12-05: most of its speeches cite a later issue.
+    speakers = ([speech("038", "2025-12-06", page) for page in range(4, 7)]
+                + [speech("040", "2025-12-12", page) for page in range(20, 26)]
+                + [speech("050", "2026-01-24", 40)])
     initiative = {"IniId": "1", "IniLeg": "XVII", "IniTitulo": "Teste", "IniEventos": [
-        {"Fase": "Discussão generalidade", "DataFase": "2025-06-27",
-         "Intervencoesdebates": [{"dataReuniaoPlenaria": "2025-06-27", "oradores": speakers}]}]}
+        {"Fase": "Discussão generalidade", "DataFase": "2025-12-05",
+         "Intervencoesdebates": [{"dataReuniaoPlenaria": "2025-12-05", "oradores": speakers}]}]}
     json_path = tmp_path / "IniciativasXVII.json"
     json_path.write_text(json.dumps([initiative]), encoding="utf-8")
     db_path = tmp_path / "IniciativasXVII.sqlite"
     store.build_database("XVII", json_path, db_path)
     with sqlite3.connect(db_path) as connection:
-        rows = connection.execute("SELECT sitting_date, session, number FROM sitting_issues").fetchall()
-    assert rows == [("2025-06-27", 1, "006")]
+        rows = connection.execute("SELECT sitting_date, session, number, issue_date FROM sitting_issues").fetchall()
+    assert rows == [("2025-12-05", 1, "038", "2025-12-06")]

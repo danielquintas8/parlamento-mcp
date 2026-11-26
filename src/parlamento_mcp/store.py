@@ -23,7 +23,7 @@ from .parsing import (
 
 DATASET_MAX_AGE_SECONDS = 24 * 3600
 RETRY_AFTER_FAILURE_SECONDS = 3600
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
@@ -75,6 +75,7 @@ CREATE TABLE speeches (
     diario_url TEXT,
     diario_session INTEGER,
     diario_number TEXT,
+    diario_issue_date TEXT,
     first_page INTEGER,
     last_page INTEGER
 );
@@ -147,7 +148,7 @@ def _speeches(initiative_id: str, event: dict[str, Any]) -> Iterator[tuple]:
                     reference = diario_ref_from_url(url) or {}
                     yield (
                         initiative_id, sitting_date, phase, name, party, role, video_url, url,
-                        reference.get("session"), reference.get("number"), pages[0], pages[1],
+                        reference.get("session"), reference.get("number"), reference.get("issue_date"), pages[0], pages[1],
                     )
 
 
@@ -193,7 +194,7 @@ def build_database(legislature: str, json_path: Path, db_path: Path) -> None:
             for event in events:
                 # The open data repeats some speeches word for word; keep one row for each.
                 speeches = [row for row in _speeches(initiative_id, event) if not (row in seen_speeches or seen_speeches.add(row))]
-                connection.executemany("INSERT INTO speeches VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", speeches)
+                connection.executemany("INSERT INTO speeches VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", speeches)
                 for body, vote in _votes(initiative_id, event):
                     vote_id = clean_text(vote.get("id"))
                     positions = parse_vote_detail(vote.get("detalhe"), vote.get("ausencias"))
@@ -222,28 +223,21 @@ def build_database(legislature: str, json_path: Path, db_path: Path) -> None:
                         ],
                     )
         connection.execute("INSERT INTO initiatives_fts(initiatives_fts) VALUES ('rebuild')")
-        # A few speeches under one sitting date link to a later issue (2025-06-27: 174 speeches in issue 006,
-        # 2 in issue 009). A sitting's issue is the one most of its speeches link to.
+        # Some speeches under one sitting date cite later issues, sometimes more of them than cite the right one
+        # (2025-12-05: 3 cite issue 038 of 2025-12-06, 6 cite issue 040 of 2025-12-12). A sitting's issue is the
+        # first one published on or after the sitting.
         connection.execute(
             """INSERT OR IGNORE INTO sitting_issues
-               SELECT ?, sitting_date, diario_session, diario_number, NULL FROM (
-                   SELECT sitting_date, diario_session, diario_number, COUNT(*) AS speeches,
-                          MAX(COUNT(*)) OVER (PARTITION BY sitting_date) AS most
+               SELECT ?, sitting_date, diario_session, diario_number, diario_issue_date FROM (
+                   SELECT sitting_date, diario_session, diario_number, diario_issue_date,
+                          MIN(diario_issue_date) OVER (PARTITION BY sitting_date) AS first_issue_date
                    FROM speeches
                    WHERE sitting_date != '' AND diario_session IS NOT NULL AND diario_number IS NOT NULL
+                         AND diario_issue_date >= sitting_date
                    GROUP BY sitting_date, diario_session, diario_number)
-               WHERE speeches = most""",
+               WHERE diario_issue_date = first_issue_date""",
             (legislature,),
         )
-        for (url,) in connection.execute(
-            "SELECT MIN(diario_url) FROM speeches WHERE diario_url IS NOT NULL GROUP BY diario_session, diario_number"
-        ).fetchall():
-            reference = diario_ref_from_url(url)
-            if reference:
-                connection.execute(
-                    "UPDATE sitting_issues SET issue_date=? WHERE legislature=? AND session=? AND number=?",
-                    (reference["issue_date"], legislature, reference["session"], reference["number"]),
-                )
         connection.executemany(
             "INSERT OR REPLACE INTO meta VALUES (?,?)",
             [("schema_version", str(SCHEMA_VERSION)), ("legislature", legislature), ("source_mtime", str(json_path.stat().st_mtime))],
