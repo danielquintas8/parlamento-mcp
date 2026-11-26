@@ -158,7 +158,7 @@ def search_initiatives(
     limit = _limit(limit, 100)
     with store.connect(legislature) as connection:
         rows = connection.execute(
-            f"SELECT initiatives.* FROM initiatives {join} {where} ORDER BY initiatives.entry_date DESC LIMIT ? OFFSET ?",
+            f"SELECT initiatives.* FROM initiatives {join} {where} ORDER BY initiatives.entry_date DESC, initiatives.id DESC LIMIT ? OFFSET ?",
             [*parameters, limit + 1, max(0, offset)],
         ).fetchall()
     return {
@@ -332,7 +332,7 @@ def list_votes(
             f"""SELECT votes.*, initiatives.type AS initiative_type, initiatives.title AS initiative_title,
                        initiatives.number AS initiative_number, initiatives.session AS initiative_session
                 FROM votes {join} {where}
-                ORDER BY votes.date DESC, votes.vote_id DESC LIMIT ? OFFSET ?""",
+                ORDER BY votes.date DESC, votes.vote_id DESC, votes.initiative_id, votes.body LIMIT ? OFFSET ?""",
             [*parameters, limit + 1, max(0, offset)],
         ).fetchall()
     results = []
