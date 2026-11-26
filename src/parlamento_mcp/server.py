@@ -110,13 +110,18 @@ def _vote_record(row: sqlite3.Row) -> dict[str, Any]:
         "positions": positions,
         "published_detail": row["detail"],
     }
-    if row["unanimous"]:
+    named_voters = any(positions.get(name) for name in ("in_favour", "against", "abstention"))
+    if row["unanimous"] and not named_voters:
         side = "in favour" if (row["result"] or "").startswith("Aprovad") else "against"
         record["unanimous_note"] = (
-            f"unanimous: every group present voted {side}; groups listed only when the record names them "
-            "(absent groups are listed under 'absent')"
+            f"unanimous with no voters named: every group not listed as absent voted {side}"
         )
     return record
+
+
+def _known_parties(legislature: str) -> set[str]:
+    with store.connect(legislature) as connection:
+        return {row[0].upper() for row in connection.execute("SELECT DISTINCT party FROM vote_positions") if row[0]}
 
 
 def _sitting_issues(connection: sqlite3.Connection, legislature: str, sitting_date: str) -> list[dict[str, Any]]:
@@ -297,7 +302,8 @@ def list_votes(
     """Votes with each party's position, newest first.
 
     party + position filter by how a party voted: position is 'in_favour', 'against', 'abstention' or 'absent'
-    (party alone matches any position). Unanimous votes count for every group not listed as absent.
+    (party alone matches any position). A unanimous vote with no voters named counts for every group
+    not listed as absent.
     result: 'Aprovado' / 'Rejeitado'. phase matches the published phase,
     e.g. 'Generalidade', 'Final Global', 'Especialidade'. body: 'plenary', 'committee' or 'any' ('any' also
     returns the few votes of the Comissão Permanente, which sits when the plenary does not).
@@ -327,22 +333,29 @@ def list_votes(
         clauses.append("votes.date <= ?")
         parameters.append(date_to)
     if party:
-        # Unanimous votes are often published with no per-group detail: a group with no entry then voted with
-        # everyone else (in favour when approved, against when rejected).
-        party_rows = (
-            "SELECT 1 FROM vote_positions WHERE vote_positions.vote_id = votes.vote_id "
-            "AND vote_positions.initiative_id = votes.initiative_id AND vote_positions.body = votes.body "
-            "AND UPPER(vote_positions.party) = UPPER(?)"
+        known = _known_parties(legislature)
+        if party.upper() not in known:
+            raise ValueError(f"unknown party {party!r}; parties in {legislature}: {', '.join(sorted(known))}")
+        # Unanimous votes are often published with no voters named (absent groups may still be listed): every
+        # group not listed then voted with everyone else, in favour when approved, against when rejected.
+        same_vote = (
+            "vote_positions.vote_id = votes.vote_id AND vote_positions.initiative_id = votes.initiative_id "
+            "AND vote_positions.body = votes.body"
+        )
+        party_rows = f"SELECT 1 FROM vote_positions WHERE {same_vote} AND UPPER(vote_positions.party) = UPPER(?)"
+        no_named_voters = (
+            f"votes.unanimous = 1 AND NOT EXISTS (SELECT 1 FROM vote_positions WHERE {same_vote} "
+            "AND vote_positions.position != 'absent')"
         )
         unanimous_position = "CASE WHEN votes.result LIKE 'Aprovad%' THEN 'in_favour' ELSE 'against' END"
         if position:
             clauses.append(
                 f"(EXISTS ({party_rows} AND vote_positions.position = ?) "
-                f"OR (votes.unanimous = 1 AND NOT EXISTS ({party_rows}) AND {unanimous_position} = ?))"
+                f"OR ({no_named_voters} AND NOT EXISTS ({party_rows}) AND {unanimous_position} = ?))"
             )
             parameters += [party, position, party, position]
         else:
-            clauses.append(f"(EXISTS ({party_rows}) OR votes.unanimous = 1)")
+            clauses.append(f"(EXISTS ({party_rows}) OR ({no_named_voters}))")
             parameters.append(party)
     if result:
         clauses.append("votes.result LIKE ?")

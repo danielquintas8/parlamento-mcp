@@ -67,6 +67,9 @@ def test_unanimous_votes_without_detail_count_for_every_party(tmp_path, monkeypa
          "detalhe": "Ausência: <I>JPP</I>", "tipoReuniao": "RP"},
         {"id": "3", "data": "2026-01-12", "resultado": "Rejeitado", "unanime": None,
          "detalhe": "A Favor: <I>PS</I><BR>Contra:<I>PSD</I>", "tipoReuniao": "RP"},
+        # Like committee vote 193283: unanimous, but the record names the voters and JPP is not among them.
+        {"id": "4", "data": "2026-01-13", "resultado": "Aprovado", "unanime": "unanime",
+         "detalhe": "A Favor: <I>PSD</I>, <I> PS</I><BR>Ausência: <I>PCP</I>", "tipoReuniao": "RP"},
     ]
     initiative = {"IniId": "9", "IniLeg": "XVII", "IniTitulo": "Teste", "IniDescTipo": "Projeto de Lei",
                   "IniEventos": [{"Fase": "Votação na generalidade", "DataFase": "2026-01-10", "Votacao": votes}]}
@@ -77,11 +80,15 @@ def test_unanimous_votes_without_detail_count_for_every_party(tmp_path, monkeypa
     def ids(**filters):
         return sorted(vote["vote_id"] for vote in server.list_votes(**filters)["results"])
 
-    assert ids(party="PS", position="in_favour") == ["1", "2", "3"]
+    assert ids(party="PS", position="in_favour") == ["1", "2", "3", "4"]
     assert ids(party="JPP", position="in_favour") == ["1"]
     assert ids(party="JPP", position="absent") == ["2"]
     assert ids(party="PSD", position="against") == ["3"]
+    assert ids(party="PCP") == ["1", "2", "4"]  # in favour in 1 and 2, absent in 4
     assert "unanimous_note" in server.get_vote("1")
+    assert "unanimous_note" not in server.get_vote("4")
+    with pytest.raises(ToolError, match="unknown party"):
+        server.list_votes(party="XYZ")
 
 
 def test_author_filter_matches_whole_party_codes(tmp_path, monkeypatch):
